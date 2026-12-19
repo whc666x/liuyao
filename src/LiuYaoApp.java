@@ -70,7 +70,7 @@ import javax.swing.UIManager;
 
 public class LiuYaoApp {
     /** 版本号：每次修改递增末位（v0.0.N），显示在标题下方。 */
-    public static final String VERSION = "v0.0.28";
+    public static final String VERSION = "v0.0.29";
     static final int DESIGN_W = 1440;
     static final int DESIGN_H = 960;
     static final int[] SAMPLE_CAST = new int[]{6, 7, 7, 7, 7, 7};
@@ -847,6 +847,7 @@ public class LiuYaoApp {
         private java.util.List<java.awt.Image> shakeFrames;
         private java.util.List<String> changelog = null;
         private int changelogScroll = 0;
+        private int changelogVisible = 10;
         private int detailScroll = 0;
         private boolean commentDirty = false;
         private javax.swing.JTextArea commentArea;
@@ -2306,6 +2307,25 @@ public class LiuYaoApp {
                 f2 += lineH;
             }
 
+            this.changelogVisible = visible;
+            if (maxScroll > 0) {
+                graphics2D.setPaint(null);
+                int trackX = rectangle.x + rectangle.width - 34;
+                int trackY = rectangle.y + 112;
+                int trackH = rectangle.height - 112 - 86;
+                int thumbH = Math.max(36, (int)((long)trackH * visible / Math.max(1, wrapped.size())));
+                int thumbY = trackY + (int)((long)(trackH - thumbH) * this.changelogScroll / Math.max(1, maxScroll));
+                graphics2D.setColor(new Color(232, 221, 204));
+                graphics2D.fillRoundRect(trackX, trackY, 8, trackH, 8, 8);
+                graphics2D.setColor(new Color(178, 58, 47, 150));
+                graphics2D.fillRoundRect(trackX, thumbY, 8, thumbH, 8, 8);
+                if (thumbY > trackY) {
+                    this.registerOverlay("chgUp", trackX - 6, trackY, 22, thumbY - trackY);
+                }
+                if (thumbY + thumbH < trackY + trackH) {
+                    this.registerOverlay("chgDown", trackX - 6, thumbY + thumbH, 22, trackY + trackH - thumbY - thumbH);
+                }
+            }
             this.overlayButton(graphics2D, "chgClose", rectangle.x + rectangle.width - 160,
                     rectangle.y + rectangle.height - 64, 116, 40, "关闭", null, true);
         }
@@ -2764,6 +2784,16 @@ public class LiuYaoApp {
                 }
                 case "openChangelog": {
                     this.openChangelog();
+                    return;
+                }
+                case "chgUp": {
+                    this.changelogScroll = Math.max(0, this.changelogScroll - Math.max(1, this.changelogVisible / 2));
+                    this.repaint();
+                    return;
+                }
+                case "chgDown": {
+                    this.changelogScroll = this.changelogScroll + Math.max(1, this.changelogVisible / 2);
+                    this.repaint();
                     return;
                 }
                 case "checkUpdate": {
