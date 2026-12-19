@@ -27,6 +27,14 @@ public final class LiuYaoUpdate {
         public String url = "";
         public String notes = "";
         public String published = "";
+        public java.util.List<Asset> assets = new java.util.ArrayList<Asset>();
+
+        /** Release 里的一个附件。 */
+        public static final class Asset {
+            public String name = "";
+            public String url = "";
+            public long size = 0;
+        }
     }
 
     private LiuYaoUpdate() {
@@ -59,6 +67,32 @@ public final class LiuYaoUpdate {
         r.notes = unescape(r.notes);
         if (r.tag.isEmpty()) {
             throw new IOException("Release 信息里没有 tag_name");
+        }
+        // 解析 assets 数组：每个附件对象含 name / size / browser_download_url
+        int assetsAt = body.indexOf("\"assets\":");
+        if (assetsAt >= 0) {
+            int start = body.indexOf('[', assetsAt);
+            int end = start >= 0 ? matchBracket(body, start) : -1;
+            if (start >= 0 && end > start) {
+                String arr = body.substring(start + 1, end);
+                for (String chunk : arr.split("\\},\\s*\\{")) {
+                    String nm = first(chunk, "\"name\"\\s*:\\s*\"([^\"]*)\"");
+                    String u = first(chunk, "\"browser_download_url\"\\s*:\\s*\"([^\"]*)\"");
+                    if (nm.isEmpty() || u.isEmpty()) {
+                        continue;
+                    }
+                    Release.Asset asset = new Release.Asset();
+                    asset.name = nm;
+                    asset.url = u;
+                    String sz = first(chunk, "\"size\"\\s*:\\s*(\\d+)");
+                    try {
+                        asset.size = sz.isEmpty() ? 0 : Long.parseLong(sz);
+                    } catch (NumberFormatException ignored) {
+                        asset.size = 0;
+                    }
+                    r.assets.add(asset);
+                }
+            }
         }
         // 优先下载页：仓库自己的 release 页面
         if (r.url.isEmpty()) {
@@ -93,6 +127,87 @@ public final class LiuYaoUpdate {
         }
         return s.replace("\\n", "\n").replace("\\r", "").replace("\\\"", "\"").replace("\\\\", "\\")
                 .replace("\\u003c", "<").replace("\\u003e", ">").replace("\\u0026", "&");
+    }
+
+    private static int matchBracket(String s, int openIdx) {
+        int depth = 0;
+        boolean inStr = false;
+        for (int i = openIdx; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (inStr) {
+                if (c == '\\') {
+                    i++;
+                } else if (c == '"') {
+                    inStr = false;
+                }
+                continue;
+            }
+            if (c == '"') {
+                inStr = true;
+            } else if (c == '[' || c == '{') {
+                depth++;
+            } else if (c == ']' || c == '}') {
+                depth--;
+                if (depth == 0) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    /** 下载进度回调。 */
+    public interface Progress {
+        void onProgress(long got, long total);
+    }
+
+    /**
+     * 下载附件到 dir 下（文件名用 URL 末段解码）；返回文件。
+     * 注意：GitHub 的附件名只能含 ASCII，所以发布时用 LiuYao-<版本>-installer.exe 这类名字。
+     */
+    public static java.io.File download(String url, java.io.File dir, String fallbackName, Progress progress) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        conn.setConnectTimeout(20000);
+        conn.setReadTimeout(60000);
+        conn.setInstanceFollowRedirects(true);
+        conn.setRequestProperty("User-Agent", "liuyao-updater/" + LiuYaoApp.VERSION);
+        int code = conn.getResponseCode();
+        if (code != 200) {
+            throw new IOException("下载失败：HTTP " + code);
+        }
+        String name = fallbackName;
+        String link = conn.getHeaderField("Content-Disposition");
+        if (link != null) {
+            int at = link.indexOf("filename=");
+            if (at >= 0) {
+                String n = link.substring(at + 9).replace("\"", "").trim();
+                if (!n.isEmpty()) {
+                    name = n;
+                }
+            }
+        }
+        if (name == null || name.isEmpty()) {
+            name = "liuyao-setup.exe";
+        }
+        long total = conn.getContentLengthLong();
+        dir.mkdirs();
+        java.io.File out = new java.io.File(dir, name);
+        byte[] buf = new byte[64 * 1024];
+        long got = 0;
+        try (java.io.InputStream in = conn.getInputStream();
+             java.io.OutputStream os = java.nio.file.Files.newOutputStream(out.toPath())) {
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                os.write(buf, 0, n);
+                got += n;
+                if (progress != null) {
+                    progress.onProgress(got, total);
+                }
+            }
+        } finally {
+            conn.disconnect();
+        }
+        return out;
     }
 
     /** 把 "v0.0.21" 之类的版本拆成数字。 */
