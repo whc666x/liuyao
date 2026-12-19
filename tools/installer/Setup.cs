@@ -41,7 +41,7 @@ namespace LiuYaoSetup
         const string AppName = "六爻排盘";
         const string AppExe = "六爻排盘.exe";
         const string UninstallerExe = "卸载器.exe";
-        const string Version = "0.0.27";
+        const string Version = "0.0.28";
         const string RegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\LiuYao";
 
         private TextBox dirBox;
@@ -350,19 +350,15 @@ namespace LiuYaoSetup
                 ok = true;
                 SetProgress(100, "安装完成");
                 Log("安装完成");
-                if (this.silent)
-                {
-                    installBtn.Text = "完成";
-                    installBtn.Enabled = true;
-                    Close();
-                    return;
-                }
-                MessageBox.Show(this, "安装完成：" + exe + "\n\n" + (desktopBox.Checked ? "桌面快捷方式已创建。\n" : "")
-                        + "卸载：设置 → 应用 → " + AppName + " → 卸载", AppName,
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
                 installBtn.Text = "完成";
                 installBtn.Enabled = true;
-                installBtn.Click += delegate { Close(); };
+                if (!this.silent)
+                {
+                    MessageBox.Show(this, "安装完成：" + exe + "\n\n" + (desktopBox.Checked ? "桌面快捷方式已创建。\n" : "")
+                            + "卸载：设置 → 应用 → " + AppName + " → 卸载", AppName,
+                            MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    installBtn.Click += delegate { Close(); };
+                }
             }
             catch (Exception ex)
             {
@@ -391,6 +387,11 @@ namespace LiuYaoSetup
                 }
                 busy = false;
                 closeBtn.Enabled = true;
+                if (this.silent)
+                {
+                    // 静默模式：安装（或失败）结束后自动关闭窗口
+                    try { this.Close(); } catch { }
+                }
             }
         }
 
