@@ -70,7 +70,7 @@ import javax.swing.UIManager;
 
 public class LiuYaoApp {
     /** 版本号：每次修改递增末位（v0.0.N），显示在标题下方。 */
-    public static final String VERSION = "v0.0.26";
+    public static final String VERSION = "v0.0.27";
     static final int DESIGN_W = 1440;
     static final int DESIGN_H = 960;
     static final int[] SAMPLE_CAST = new int[]{6, 7, 7, 7, 7, 7};
@@ -2048,27 +2048,50 @@ public class LiuYaoApp {
                     + " 可更新（已安装版本 " + VERSION + "）。");
             ver.setFont(ChartPanel.body(13.5f));
             ver.setForeground(INK);
-            ver.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            javax.swing.JPanel verRow = new javax.swing.JPanel(new java.awt.BorderLayout());
+            verRow.setOpaque(false);
+            verRow.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            verRow.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, 32));
             ver.setBorder(javax.swing.BorderFactory.createEmptyBorder(12, 2, 0, 0));
-            card.add(ver);
+            verRow.add(ver, java.awt.BorderLayout.WEST);
+            card.add(verRow);
 
             javax.swing.JLabel prompt = new javax.swing.JLabel("立即下载并安装？");
             prompt.setFont(ChartPanel.body(13.5f));
             prompt.setForeground(INK);
-            prompt.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            javax.swing.JPanel promptRow = new javax.swing.JPanel(new java.awt.BorderLayout());
+            promptRow.setOpaque(false);
+            promptRow.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            promptRow.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, 30));
             prompt.setBorder(javax.swing.BorderFactory.createEmptyBorder(6, 2, 0, 0));
-            card.add(prompt);
+            promptRow.add(prompt, java.awt.BorderLayout.WEST);
+            card.add(promptRow);
 
             // 更新日志（可上下滚动）
             javax.swing.JLabel notesTitle = new javax.swing.JLabel("更新日志");
             notesTitle.setFont(ChartPanel.body(13.5f));
             notesTitle.setForeground(INK);
-            notesTitle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            javax.swing.JPanel notesTitleRow = new javax.swing.JPanel(new java.awt.BorderLayout());
+            notesTitleRow.setOpaque(false);
+            notesTitleRow.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            notesTitleRow.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, 34));
             notesTitle.setBorder(javax.swing.BorderFactory.createEmptyBorder(14, 2, 6, 0));
-            card.add(notesTitle);
+            notesTitleRow.add(notesTitle, java.awt.BorderLayout.WEST);
+            card.add(notesTitleRow);
 
             String notes = found.notes == null ? "" : found.notes.trim();
             notes = notes.replace("\r", "");
+            // 简单清洗 markdown：去掉标题井号、粗体/行内代码符号，列表用「· 」
+            StringBuilder clean = new StringBuilder();
+            for (String line : notes.split("\n")) {
+                String l = line.replaceAll("^#{1,6}\\s*", "");
+                l = l.replace("**", "").replace("`", "");
+                if (l.startsWith("- ")) {
+                    l = "· " + l.substring(2);
+                }
+                clean.append(l).append('\n');
+            }
+            notes = clean.toString().trim();
             if (notes.isEmpty()) {
                 notes = "（本版本暂无更新说明）";
             }
