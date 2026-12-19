@@ -70,7 +70,7 @@ import javax.swing.UIManager;
 
 public class LiuYaoApp {
     /** 版本号：每次修改递增末位（v0.0.N），显示在标题下方。 */
-    public static final String VERSION = "v0.0.27";
+    public static final String VERSION = "v0.0.28";
     static final int DESIGN_W = 1440;
     static final int DESIGN_H = 960;
     static final int[] SAMPLE_CAST = new int[]{6, 7, 7, 7, 7, 7};
