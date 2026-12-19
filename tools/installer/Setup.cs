@@ -20,7 +20,19 @@ namespace LiuYaoSetup
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new SetupForm());
+            bool silent = false;
+            if (args != null)
+            {
+                foreach (string a in args)
+                {
+                    if (string.Equals(a, "/silent", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(a, "-silent", StringComparison.OrdinalIgnoreCase))
+                    {
+                        silent = true;
+                    }
+                }
+            }
+            Application.Run(new SetupForm(silent));
         }
     }
 
@@ -29,7 +41,7 @@ namespace LiuYaoSetup
         const string AppName = "六爻排盘";
         const string AppExe = "六爻排盘.exe";
         const string UninstallerExe = "卸载器.exe";
-        const string Version = "0.0.25";
+        const string Version = "0.0.26";
         const string RegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\LiuYao";
 
         private TextBox dirBox;
@@ -40,9 +52,16 @@ namespace LiuYaoSetup
         private Button installBtn;
         private Button closeBtn;
         private bool busy;
+        private readonly bool silent;
 
         public SetupForm()
+            : this(false)
         {
+        }
+
+        public SetupForm(bool silent)
+        {
+            this.silent = silent;
             Text = AppName + " 安装程序 v" + Version;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -149,6 +168,11 @@ namespace LiuYaoSetup
                     e.Cancel = true;
                 }
             };
+            if (this.silent)
+            {
+                // 应用内更新：静默模式，启动即按默认选项安装
+                this.Shown += delegate { StartInstall(); };
+            }
         }
 
         private readonly List<string> logLines = new List<string>();
@@ -326,6 +350,13 @@ namespace LiuYaoSetup
                 ok = true;
                 SetProgress(100, "安装完成");
                 Log("安装完成");
+                if (this.silent)
+                {
+                    installBtn.Text = "完成";
+                    installBtn.Enabled = true;
+                    Close();
+                    return;
+                }
                 MessageBox.Show(this, "安装完成：" + exe + "\n\n" + (desktopBox.Checked ? "桌面快捷方式已创建。\n" : "")
                         + "卸载：设置 → 应用 → " + AppName + " → 卸载", AppName,
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -336,7 +367,10 @@ namespace LiuYaoSetup
             catch (Exception ex)
             {
                 Log("安装失败: " + ex.Message);
-                MessageBox.Show(this, "安装失败：" + ex.Message, AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                if (!this.silent)
+                {
+                    MessageBox.Show(this, "安装失败：" + ex.Message, AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
                 installBtn.Enabled = true;
             }
             finally
