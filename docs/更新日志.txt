@@ -1,6 +1,10 @@
 六爻排盘 · 更新日志
 ========================================
 
+【v0.0.24】 2026-12-19
+  · ① 弹窗应用风格化：原先的系统 JOptionPane 全部换为自绘弹窗（宣纸卡片、朱红竖条标题、朱红主按钮，× 关闭 / Esc / 回车），覆盖导出成功/失败、保存成功/失败、打印失败、导入结果、编码错误、检查更新、发现新版本等；
+  · ② 设置新增「启动时自动检查更新」开关（默认开），关闭后启动不再联网检查；偏好保存到 <程序目录>\records\settings.properties（与历史记录同目录，绿色版随程序走）
+
 【v0.0.23】 2026-12-19
   · 修「检查更新失败：Received fatal alert: handshake_failure」：打包的 jlink 运行时缺少 jdk.crypto.ec 模块（TLS 椭圆曲线密钥交换），访问 GitHub 等只支持 ECDHE 的站点会握手失败；tools\package.ps1 的 jlink 模块改为 java.base,java.desktop,java.datatransfer,java.prefs,java.xml,jdk.crypto.ec（验证：新运行时下最新版本查询成功返回 v0.0.22）
 
