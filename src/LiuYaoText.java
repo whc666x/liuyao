@@ -18,7 +18,7 @@ final class LiuYaoText {
         return sb.toString();
     }
 
-    static final String VERSION = "v0.0.23";
+    static final String VERSION = "v0.0.24";
 
     private LiuYaoText() {
     }
