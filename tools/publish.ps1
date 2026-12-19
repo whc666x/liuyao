@@ -84,13 +84,16 @@ if (-not (Test-Path $notes)) {
     $body = $body.Replace("**", "").Replace("``", "").Replace("<br>", "`n")
     [System.IO.File]::WriteAllText($notes, ("## 六爻排盘 " + $ver + "`n`n- " + $body + "`n"), (New-Object System.Text.UTF8Encoding($false)))
 }
-$assets = @(
-    (Join-Path $dist "六爻排盘-安装器.exe"),
-    (Join-Path $dist ("六爻排盘-" + $ver + ".zip")),
-    (Join-Path $dist ("六爻排盘-" + $ver + "-绿色版.zip")),
-    (Join-Path $dist ("六爻排盘-" + $ver + ".apk"))
-)
-$existing = @($assets | Where-Object { Test-Path $_ })
+# GitHub Release 附件名只能用 ASCII（中文会被 GitHub 去掉变成 "-.exe"），统一用 LiuYao-<版本> 命名
+$verNum = $ver.TrimStart("v")
+$assetDir = Join-Path $root "build\release-assets"
+Remove-Item -Recurse -Force $assetDir -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path $assetDir | Out-Null
+Copy-Item (Join-Path $dist "六爻排盘-安装器.exe") (Join-Path $assetDir ("LiuYao-" + $verNum + "-installer.exe")) -Force
+Copy-Item (Join-Path $dist ("六爻排盘-" + $ver + ".zip")) (Join-Path $assetDir ("LiuYao-" + $verNum + ".zip")) -Force
+Copy-Item (Join-Path $dist ("六爻排盘-" + $ver + "-绿色版.zip")) (Join-Path $assetDir ("LiuYao-" + $verNum + "-portable.zip")) -Force
+Copy-Item (Join-Path $dist ("六爻排盘-" + $ver + ".apk")) (Join-Path $assetDir ("LiuYao-" + $verNum + ".apk")) -Force
+$existing = @(Get-ChildItem $assetDir -File | ForEach-Object { $_.FullName })
 & "$jdk\java.exe" "-Dfile.encoding=UTF-8" -cp $cls GitHubUpload release "whc666x/liuyao" $ver ("六爻排盘 " + $ver) $notes @existing
 if ($LASTEXITCODE -ne 0) { throw "发布 Release 失败" }
 Write-Host ("已发布 " + $ver + " → https://github.com/whc666x/liuyao/releases/tag/" + $ver) -ForegroundColor Green
