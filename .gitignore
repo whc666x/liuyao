@@ -1,0 +1,19 @@
+# 构建产物
+build/*
+!build/coins-default/
+!build/coins-default/**
+!build/icon/
+!build/icon/**
+android-build/
+*.class
+*.idsig
+*.apk
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# 系统
+Thumbs.db
+desktop.ini
