@@ -5,7 +5,7 @@
 #   platform-35：android.jar
 #
 # 用法：powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-apk.ps1
-# 产物：build\dist\六爻排盘-v0.0.22.apk
+# 产物：build\dist\六爻排盘-v0.0.23.apk
 
 $ErrorActionPreference = "Stop"
 
@@ -57,7 +57,7 @@ $unsigned = Join-Path $work "unsigned.apk"
 Remove-Item $unsigned -ErrorAction SilentlyContinue
 $linkArgs = @("link", "-o", $unsigned, "--manifest", $manifest, "-I", $androidJar,
     "--min-sdk-version", "26", "--target-sdk-version", "35",
-    "--version-code", "8", "--version-name", "0.0.22") + $resArg
+    "--version-code", "8", "--version-name", "0.0.23") + $resArg
 & "$bt\aapt2.exe" @linkArgs
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link 失败" }
 
@@ -96,7 +96,7 @@ if (-not (Test-Path $ks)) {
 
 $dist = Join-Path $root "build\dist"
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
-$apk = Join-Path $dist "六爻排盘-v0.0.22.apk"
+$apk = Join-Path $dist "六爻排盘-v0.0.23.apk"
 Remove-Item $apk -ErrorAction SilentlyContinue
 $ErrorActionPreference = "Continue"
 $signArgs = @("sign", "--ks", $ks, "--ks-pass", "pass:liuyao123", "--key-pass", "pass:liuyao123", "--out", $apk, $aligned)
