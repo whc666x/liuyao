@@ -109,10 +109,7 @@ public final class GitHubUpload {
         int idx = 0;
         for (Path f : files) {
             String rel = dir.relativize(f).toString().replace('\\', '/');
-            if (rel.startsWith(".github/workflows/")) {
-                System.out.println("SKIP(需要 workflow 权限，稍后手工添加): " + rel);
-                continue;
-            }
+
             String b64 = Base64.getEncoder().encodeToString(Files.readAllBytes(f));
             String urlPath = "https://api.github.com/repos/" + repo + "/contents/" + encodePath(rel);
             String existingSha = "";
@@ -125,6 +122,10 @@ public final class GitHubUpload {
                     + (existingSha.isEmpty() ? "" : ",\"sha\":\"" + existingSha + "\"") + "}";
             String resp = request("PUT", urlPath, body, "application/json", null);
             if (lastStatus != 201 && lastStatus != 200) {
+                if (rel.startsWith(".github/workflows/")) {
+                    System.out.println("SKIP(需要 token 的 workflow 权限): " + rel);
+                    continue;
+                }
                 throw new IllegalStateException("上传失败(" + rel + "): " + resp);
             }
             idx++;
