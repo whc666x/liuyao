@@ -29,7 +29,7 @@ namespace LiuYaoSetup
         const string AppName = "六爻排盘";
         const string AppExe = "六爻排盘.exe";
         const string UninstallerExe = "卸载器.exe";
-        const string Version = "0.0.23";
+        const string Version = "0.0.24";
         const string RegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\LiuYao";
 
         private TextBox dirBox;
