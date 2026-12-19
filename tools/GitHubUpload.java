@@ -85,6 +85,12 @@ public final class GitHubUpload {
             if (lastStatus != 201 && lastStatus != 200) {
                 throw new IllegalStateException("创建仓库失败: " + created);
             }
+            // 重新读取默认分支
+            String again = request("GET", "https://api.github.com/repos/" + repo, null, "application/json", null);
+            String db = field(again, "default_branch");
+            if (!db.isEmpty()) {
+                defaultBranch = db;
+            }
         } else {
             String db = field(repoJson, "default_branch");
             if (!db.isEmpty()) {
@@ -100,52 +106,48 @@ public final class GitHubUpload {
         files.sort((a, b) -> a.toString().compareToIgnoreCase(b.toString()));
         System.out.println("files: " + files.size());
 
-        StringBuilder tree = new StringBuilder();
         int idx = 0;
         for (Path f : files) {
             String rel = dir.relativize(f).toString().replace('\\', '/');
+            if (rel.startsWith(".github/workflows/")) {
+                System.out.println("SKIP(需要 workflow 权限，稍后手工添加): " + rel);
+                continue;
+            }
             String b64 = Base64.getEncoder().encodeToString(Files.readAllBytes(f));
-            String blob = request("POST", "https://api.github.com/repos/" + repo + "/git/blobs",
-                    "{\"content\":\"" + b64 + "\",\"encoding\":\"base64\"}", "application/json", null);
-            if (lastStatus != 201) {
-                throw new IllegalStateException("上传 blob 失败(" + rel + "): " + blob);
+            String urlPath = "https://api.github.com/repos/" + repo + "/contents/" + encodePath(rel);
+            String existingSha = "";
+            request("GET", urlPath + "?ref=" + defaultBranch, null, "application/json", null);
+            if (lastStatus == 200) {
+                existingSha = field(request("GET", urlPath + "?ref=" + defaultBranch, null, "application/json", null), "sha");
             }
-            String sha = field(blob, "sha");
-            if (idx > 0) {
-                tree.append(',');
+            String body = "{\"message\":\"" + esc(message + " · " + rel) + "\",\"content\":\"" + b64
+                    + "\",\"branch\":\"" + defaultBranch + "\""
+                    + (existingSha.isEmpty() ? "" : ",\"sha\":\"" + existingSha + "\"") + "}";
+            String resp = request("PUT", urlPath, body, "application/json", null);
+            if (lastStatus != 201 && lastStatus != 200) {
+                throw new IllegalStateException("上传失败(" + rel + "): " + resp);
             }
-            tree.append("{\"path\":\"").append(esc(rel)).append("\",\"mode\":\"100644\",\"type\":\"blob\",\"sha\":\"")
-                    .append(sha).append("\"}");
             idx++;
             if (idx % 10 == 0) {
                 System.out.println("uploaded " + idx + "/" + files.size());
             }
         }
-        String treeBody = "{\"tree\":[" + tree + "],\"base_tree\":null}";
-        String treeResp = request("POST", "https://api.github.com/repos/" + repo + "/git/trees", treeBody, "application/json", null);
-        if (lastStatus != 201) {
-            throw new IllegalStateException("创建 tree 失败: " + treeResp);
-        }
-        String treeSha = field(treeResp, "sha");
-        String commitResp = request("POST", "https://api.github.com/repos/" + repo + "/git/commits",
-                "{\"message\":\"" + esc(message) + "\",\"tree\":\"" + treeSha + "\",\"parents\":[]}",
-                "application/json", null);
-        if (lastStatus != 201) {
-            throw new IllegalStateException("创建 commit 失败: " + commitResp);
-        }
-        String commitSha = field(commitResp, "sha");
-        String refResp = request("POST", "https://api.github.com/repos/" + repo + "/git/refs",
-                "{\"ref\":\"refs/heads/" + defaultBranch + "\",\"sha\":\"" + commitSha + "\"}",
-                "application/json", null);
-        if (lastStatus != 201) {
-            // 分支已存在：更新引用
-            refResp = request("PATCH", "https://api.github.com/repos/" + repo + "/git/refs/heads/" + defaultBranch,
-                    "{\"sha\":\"" + commitSha + "\",\"force\":true}", "application/json", null);
-            if (lastStatus != 200) {
-                throw new IllegalStateException("创建/更新分支失败: " + refResp);
+        System.out.println("pushed " + idx + " files to branch " + defaultBranch);
+    }
+
+    static String encodePath(String p) {
+        StringBuilder sb = new StringBuilder();
+        for (String seg : p.split("/")) {
+            if (sb.length() > 0) {
+                sb.append('/');
+            }
+            try {
+                sb.append(java.net.URLEncoder.encode(seg, StandardCharsets.UTF_8).replace("+", "%20"));
+            } catch (Exception e) {
+                sb.append(seg);
             }
         }
-        System.out.println("pushed commit " + commitSha + " to branch " + defaultBranch);
+        return sb.toString();
     }
 
     static void release(String repo, String tag, String title, String bodyFile, List<String> assets) throws Exception {
