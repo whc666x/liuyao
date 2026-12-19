@@ -5,7 +5,7 @@ import java.util.List;
 /** 文本化：纯文本 / Markdown / HTML 三种导出格式。 */
 final class LiuYaoText {
 
-    static final String VERSION = "v0.0.24";
+    static final String VERSION = "v0.0.25";
 
     private LiuYaoText() {
     }
