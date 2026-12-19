@@ -70,7 +70,7 @@ import javax.swing.UIManager;
 
 public class LiuYaoApp {
     /** 版本号：每次修改递增末位（v0.0.N），显示在标题下方。 */
-    public static final String VERSION = "v0.0.23";
+    public static final String VERSION = "v0.0.24";
     static final int DESIGN_W = 1440;
     static final int DESIGN_H = 960;
     static final int[] SAMPLE_CAST = new int[]{6, 7, 7, 7, 7, 7};
@@ -191,8 +191,9 @@ public class LiuYaoApp {
             catch (Exception exception) {
                 // 忽略：某些无头/受限环境不支持最大化
             }
+
             // 启动时后台检查更新（失败/无网络静默忽略）；可用 -Dliuyao.noupdate=true 关闭
-            if (!Boolean.getBoolean("liuyao.noupdate") && System.getProperty("liuyao.demo") == null) {
+            if (!Boolean.getBoolean("liuyao.noupdate") && chartPanel.autoUpdate && System.getProperty("liuyao.demo") == null) {
                 try {
                     chartPanel.checkUpdate(false);
                 } catch (Exception ignored) { }
@@ -216,6 +217,47 @@ public class LiuYaoApp {
                 chartPanel.repaint();
             }
         });
+    }
+
+    /** 用户设置文件（与历史记录同目录，绿色版随程序走）。 */
+    static java.io.File settingsFile() {
+        java.io.File dir = LiuYaoHistory.file().getParentFile();
+        return new java.io.File(dir, "settings.properties");
+    }
+
+    /** 是否启动时自动检查更新（默认开）。 */
+    static boolean loadAutoUpdatePref() {
+        try {
+            java.io.File file = settingsFile();
+            if (file.isFile()) {
+                java.util.Properties p = new java.util.Properties();
+                try (java.io.Reader r = java.nio.file.Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
+                    p.load(r);
+                }
+                return !"false".equalsIgnoreCase(p.getProperty("autoUpdate", "true").trim());
+            }
+        } catch (Exception ignored) { }
+        return true;
+    }
+
+    static void saveAutoUpdatePref(boolean on) {
+        try {
+            java.io.File file = settingsFile();
+            java.io.File dir = file.getParentFile();
+            if (dir != null && !dir.exists()) {
+                dir.mkdirs();
+            }
+            java.util.Properties p = new java.util.Properties();
+            if (file.isFile()) {
+                try (java.io.Reader r = java.nio.file.Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
+                    p.load(r);
+                }
+            }
+            p.setProperty("autoUpdate", on ? "true" : "false");
+            try (java.io.Writer w = java.nio.file.Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
+                p.store(w, "liuyao settings");
+            }
+        } catch (Exception ignored) { }
     }
 
     private static double guiScale() {
@@ -797,6 +839,7 @@ public class LiuYaoApp {
         private int detailMode = 0;      // 0 同页（飞+伏一页，不可切换） · 1 不同页（可切换只看飞/伏）
         private int detailSide = 0;      // 不同页时：0 飞神 · 1 伏神
         private int pendingYongPos = 0;  // 编码起卦带入的用神位，进入盘面时生效
+        private boolean autoUpdate = LiuYaoApp.loadAutoUpdatePref();
         private boolean onlineShaking;
         private int onlineAnimFrame;
         private javax.swing.Timer onlineTimer;
@@ -1398,7 +1441,7 @@ public class LiuYaoApp {
                     return new Rectangle(340, 168, 760, 584);
                 }
                 case 5: {
-                    return new Rectangle(440, 220, 560, 470);
+                    return new Rectangle(440, 190, 560, 500);
                 }
                 case 6: {
                     return new Rectangle(300, 56, 840, 848);
@@ -1642,15 +1685,11 @@ public class LiuYaoApp {
 
         /** 有未保存解评时询问：0 返回 · 1 保存并退出（.md）· 2 关闭应用。 */
         private int askUnsavedComment() {
-            Object[] options = new Object[]{"返回", "保存并退出", "关闭应用"};
-            this.comment = this.commentArea == null ? this.comment
+           this.comment = this.commentArea == null ? this.comment
                     : (this.commentArea.getText() == null ? "" : this.commentArea.getText().trim());
-            Object value = JOptionPane.showOptionDialog(this, "解卦内容尚未保存，是否保存？", "未保存的解评",
-                    JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[0]);
-            if (value instanceof Integer) {
-                return (Integer) value;
-            }
-            return 0;
+            int value = this.msgAsk("未保存的解评", "解卦内容尚未保存，是否保存？",
+                    new String[]{"返回", "保存并退出", "关闭应用"}, 1);
+            return value < 0 ? 0 : value;
         }
 
         /** 保存为默认 .md（桌面）。 */
@@ -1670,7 +1709,7 @@ public class LiuYaoApp {
                 this.syncHistoryComment();
                 this.showToast("已保存：" + file.getName());
             } catch (Exception ex) {
-                JOptionPane.showMessageDialog(this, "保存失败：" + ex.getMessage(), "错误", JOptionPane.ERROR_MESSAGE);
+                this.msgError("保存失败", "保存失败：" + ex.getMessage());
             }
         }
 
@@ -1837,9 +1876,7 @@ public class LiuYaoApp {
                     recs.addAll(parseCodeLines(text, errors));
                 }
                 if (recs.isEmpty()) {
-                    JOptionPane.showMessageDialog(this, "没有找到可导入的记录。"
-                            + (errors.isEmpty() ? "" : "\n" + String.join("\n", errors.subList(0, Math.min(6, errors.size())))),
-                            "导入失败", JOptionPane.WARNING_MESSAGE);
+                    this.msgWarn("导入失败", "没有找到可导入的记录。" + (errors.isEmpty() ? "" : "\\n" + String.join("\\n", errors.subList(0, Math.min(6, errors.size())))));
                     return;
                 }
                 if (recs.size() == 1) {
@@ -1875,13 +1912,13 @@ public class LiuYaoApp {
                 LiuYaoHistory.save(this.history);
                 this.showToast("已导入 " + added + " 条到历史记录");
             } catch (Exception ex) {
-                JOptionPane.showMessageDialog(this, "导入失败：" + ex.getMessage(), "错误", JOptionPane.ERROR_MESSAGE);
+                this.msgError("导入失败", "导入失败：" + ex.getMessage());
             }
         }
 
         private void exportCodes() {
             if (this.history == null || this.history.isEmpty()) {
-                JOptionPane.showMessageDialog(this, "历史记录为空，没有可导出的编码。", "导出编码", JOptionPane.INFORMATION_MESSAGE);
+                this.msgInfo("导出编码", "历史记录为空，没有可导出的编码。");
                 return;
             }
             JFileChooser chooser = new JFileChooser();
@@ -1904,9 +1941,9 @@ public class LiuYaoApp {
             }
             try {
                 java.nio.file.Files.write(file.toPath(), sb.toString().getBytes(StandardCharsets.UTF_8));
-                JOptionPane.showMessageDialog(this, "已导出：" + file.getAbsolutePath(), "导出成功", JOptionPane.INFORMATION_MESSAGE);
+                this.msgInfo("导出成功", "已导出：" + file.getAbsolutePath());
             } catch (Exception ex) {
-                JOptionPane.showMessageDialog(this, "导出失败：" + ex.getMessage(), "错误", JOptionPane.ERROR_MESSAGE);
+                this.msgError("导出失败", "导出失败：" + ex.getMessage());
             }
         }
 
@@ -1929,9 +1966,7 @@ public class LiuYaoApp {
                 javax.swing.SwingUtilities.invokeLater(() -> {
                     if (found == null) {
                         if (manual) {
-                            JOptionPane.showMessageDialog(ChartPanel.this,
-                                    "检查更新失败：" + err + "\n仓库：" + LiuYaoUpdate.repo(), "检查更新",
-                                    JOptionPane.WARNING_MESSAGE);
+                            ChartPanel.this.msgWarn("检查更新", "检查更新失败：" + err + "\\n仓库：" + LiuYaoUpdate.repo());
                         }
                         return;
                     }
@@ -1945,15 +1980,12 @@ public class LiuYaoApp {
                             msg = msg + "\n\n" + notes;
                         }
                         msg = msg + "\n\n下载页：" + found.url;
-                        Object[] opts = new Object[]{"打开下载页", "稍后"};
-                        int r = JOptionPane.showOptionDialog(ChartPanel.this, msg, "发现新版本",
-                                JOptionPane.YES_NO_OPTION, JOptionPane.INFORMATION_MESSAGE, null, opts, opts[0]);
+                        int r = ChartPanel.this.msgAsk("发现新版本", msg, new String[]{"打开下载页", "稍后"}, 0);
                         if (r == 0) {
                             LiuYaoUpdate.openUrl(found.url);
                         }
                     } else if (manual) {
-                        JOptionPane.showMessageDialog(ChartPanel.this,
-                                "当前已是最新版本（" + VERSION + "）", "检查更新", JOptionPane.INFORMATION_MESSAGE);
+                        ChartPanel.this.msgInfo("检查更新", "当前已是最新版本（" + VERSION + "）");
                     }
                 });
             }, "liuyao-update");
@@ -2113,9 +2145,10 @@ public class LiuYaoApp {
             this.overlayToggle(graphics2D, "setTomb", n, n2 + 80, 220, "标注入墓", this.showTomb);
             this.overlayToggle(graphics2D, "setNote", n + 250, n2 + 80, 220, "断卦注解", this.showNotes);
             this.overlayToggle(graphics2D, "setTombMonth", n, n2 + 120, 220, "月墓成立", this.tombMonthOn);
+            this.overlayToggle(graphics2D, "setAutoUpdate", n, n2 + 160, 220, "启动时自动检查更新", this.autoUpdate);
             this.overlayToggle(graphics2D, "setDetailMode", n + 250, n2 + 120, 260,
                     "详解：" + (this.detailMode == 0 ? "飞伏同页" : "飞伏分页"), this.detailMode == 0);
-            int n3 = rectangle.y + 294;
+            int n3 = rectangle.y + 330;
             ChartPanel.text(graphics2D, "日冲：旺为暗动，衰为日破", n, n3, ChartPanel.body(11.0f), FAINT);
             ChartPanel.text(graphics2D, "入墓：日墓 / 月墓", n, n3 + 20, ChartPanel.body(11.0f), FAINT);
             ChartPanel.text(graphics2D, "注解：日月刑冲合害 · 旺衰 · 动变", n, n3 + 40, ChartPanel.body(11.0f), FAINT);
@@ -2209,6 +2242,148 @@ public class LiuYaoApp {
                 out.add("伏神为用神：以伏神为用，飞神影响减弱。");
             }
             return out;
+        }
+
+        /** 宣纸风格按钮（自绘，避免 Windows LAF 忽略背景色）。 */
+        private static final class PaperButton extends javax.swing.JButton {
+            private static final long serialVersionUID = 1L;
+            private final boolean primary;
+
+            PaperButton(String text, boolean primary) {
+                super(text);
+                this.primary = primary;
+                this.setFont(ChartPanel.body(13.0f));
+                this.setForeground(primary ? new Color(255, 250, 240) : INK);
+                this.setFocusPainted(false);
+                this.setContentAreaFilled(false);
+                this.setBorderPainted(false);
+                this.setOpaque(false);
+                this.setBorder(javax.swing.BorderFactory.createEmptyBorder(9, 22, 9, 22));
+                this.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+                this.setRolloverEnabled(true);
+            }
+
+            @Override
+            protected void paintComponent(java.awt.Graphics graphics) {
+                java.awt.Graphics2D g2 = (java.awt.Graphics2D) graphics.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                if (this.primary) {
+                    g2.setColor(this.getModel().isRollover() ? CINNABAR_DARK : CINNABAR);
+                    g2.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
+                } else {
+                    g2.setColor(new Color(255, 253, 248));
+                    g2.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
+                    g2.setColor(new Color(212, 194, 169));
+                    g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 10, 10);
+                }
+                g2.dispose();
+                super.paintComponent(graphics);
+            }
+        }
+
+        /** 应用风格弹窗：统一替代系统 JOptionPane。返回所选按钮下标（关闭/ESC 为 -1）。 */
+        private int msgDialog(String title, String message, int kind, String[] options, int primaryIndex) {
+            final int[] result = new int[]{-1};
+            java.awt.Window owner = javax.swing.SwingUtilities.getWindowAncestor(this);
+            final javax.swing.JDialog dialog = new javax.swing.JDialog(owner, title,
+                    java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+            dialog.setUndecorated(true);
+            final Color paper = new Color(255, 253, 248);
+            javax.swing.JPanel card = new javax.swing.JPanel(new java.awt.BorderLayout(0, 12)) {
+                @Override
+                protected void paintComponent(java.awt.Graphics graphics) {
+                    java.awt.Graphics2D g2 = (java.awt.Graphics2D) graphics.create();
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setColor(paper);
+                    g2.fillRoundRect(0, 0, getWidth(), getHeight(), 18, 18);
+                    g2.setColor(BORDER);
+                    g2.setStroke(new BasicStroke(1.0f));
+                    g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 18, 18);
+                    g2.dispose();
+                }
+            };
+            card.setOpaque(false);
+            card.setBorder(javax.swing.BorderFactory.createEmptyBorder(20, 26, 18, 26));
+
+            javax.swing.JPanel head = new javax.swing.JPanel(new java.awt.BorderLayout());
+            head.setOpaque(false);
+            javax.swing.JLabel titleLabel = new javax.swing.JLabel(title);
+            titleLabel.setFont(ChartPanel.display(19.0f));
+            titleLabel.setForeground(INK);
+            titleLabel.setBorder(javax.swing.BorderFactory.createCompoundBorder(
+                    javax.swing.BorderFactory.createMatteBorder(0, 4, 0, 0, CINNABAR),
+                    javax.swing.BorderFactory.createEmptyBorder(0, 10, 0, 0)));
+            head.add(titleLabel, java.awt.BorderLayout.WEST);
+            javax.swing.JLabel closeLabel = new javax.swing.JLabel("×");
+            closeLabel.setFont(ChartPanel.body(18.0f));
+            closeLabel.setForeground(MUTED);
+            closeLabel.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+            closeLabel.addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override
+                public void mouseClicked(java.awt.event.MouseEvent mouseEvent) {
+                    dialog.dispose();
+                }
+            });
+            head.add(closeLabel, java.awt.BorderLayout.EAST);
+
+            String color = kind == 2 ? "#B23A2F" : (kind == 1 ? "#A88246" : "#2A251F");
+            String html = "<html><body style='width:360px;font-family:Microsoft YaHei UI;font-size:13px;color:" + color + "'>"
+                    + escHtml(message).replace("\n", "<br>") + "</body></html>";
+            javax.swing.JLabel body = new javax.swing.JLabel(html);
+            body.setVerticalAlignment(javax.swing.SwingConstants.TOP);
+            body.setBorder(javax.swing.BorderFactory.createEmptyBorder(2, 12, 2, 8));
+
+            javax.swing.JPanel buttons = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 10, 0));
+            buttons.setOpaque(false);
+            javax.swing.JButton defaultBtn = null;
+            for (int i = 0; i < options.length; i++) {
+                final int idx = i;
+                final javax.swing.JButton button = new PaperButton(options[i], i == primaryIndex);
+                if (i == primaryIndex) {
+                    defaultBtn = button;
+                }
+                button.addActionListener(actionEvent -> {
+                    result[0] = idx;
+                    dialog.dispose();
+                });
+                buttons.add(button);
+            }
+            card.add(head, java.awt.BorderLayout.NORTH);
+            card.add(body, java.awt.BorderLayout.CENTER);
+            card.add(buttons, java.awt.BorderLayout.SOUTH);
+            dialog.setContentPane(card);
+            if (defaultBtn != null) {
+                dialog.getRootPane().setDefaultButton(defaultBtn);
+            }
+            dialog.getRootPane().registerKeyboardAction(actionEvent -> dialog.dispose(),
+                    javax.swing.KeyStroke.getKeyStroke("ESCAPE"), javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+            dialog.pack();
+            dialog.setLocationRelativeTo(owner == null ? this : owner);
+            dialog.setVisible(true);
+            return result[0];
+        }
+
+        private String escHtml(String s) {
+            if (s == null) {
+                return "";
+            }
+            return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        }
+
+        private void msgInfo(String title, String message) {
+            this.msgDialog(title, message, 0, new String[]{"确定"}, 0);
+        }
+
+        private void msgWarn(String title, String message) {
+            this.msgDialog(title, message, 1, new String[]{"确定"}, 0);
+        }
+
+        private void msgError(String title, String message) {
+            this.msgDialog(title, message, 2, new String[]{"确定"}, 0);
+        }
+
+        private int msgAsk(String title, String message, String[] options, int primaryIndex) {
+            return this.msgDialog(title, message, 0, options, primaryIndex);
         }
 
         private void drawDetailOverlay(Graphics2D graphics2D, Rectangle rectangle) {
@@ -2362,6 +2537,12 @@ public class LiuYaoApp {
                 }
                 case "checkUpdate": {
                     this.checkUpdate(true);
+                    return;
+                }
+                case "setAutoUpdate": {
+                    this.autoUpdate = !this.autoUpdate;
+                    LiuYaoApp.saveAutoUpdatePref(this.autoUpdate);
+                    this.repaint();
                     return;
                 }
                 case "setDetailMode": {
@@ -2525,8 +2706,8 @@ public class LiuYaoApp {
                 String code = this.codeInput.getText() == null ? "" : this.codeInput.getText().trim();
                 int[] values = LiuYaoCore.valuesOfChartCode(code);
                 if (values == null) {
-                    JOptionPane.showMessageDialog(this, "编码不正确：" + (code.isEmpty() ? "（空）" : code)
-                            + "\n应为 4 位数字（本卦码+变卦码），可加一位用神码 a–f。", "编码错误", JOptionPane.ERROR_MESSAGE);
+                    this.msgError("编码错误", "编码不正确：" + (code.isEmpty() ? "（空）" : code)
+                            + "\\n应为 4 位数字（本卦码+变卦码），可加一位用神码 a–f。");
                     return false;
                 }
                 this.pendingYongPos = values[6];   // 编码里的用神位码，起卦后自动定为用神
@@ -2652,10 +2833,10 @@ public class LiuYaoApp {
                         ? LiuYaoText.markdown(this.chart, this.analysis, this.question, this.hostName, this.genderText(), this.comment)
                         : LiuYaoText.html(this.chart, this.analysis, this.question, this.hostName, this.genderText(), this.comment));
                 Files.write(file.toPath(), string3.getBytes(StandardCharsets.UTF_8));
-                JOptionPane.showMessageDialog(this, "已导出：\n" + file.getAbsolutePath(), "导出成功", 1);
+                this.msgInfo("导出成功", "已导出：\n" + file.getAbsolutePath());
             }
             catch (IOException iOException) {
-                JOptionPane.showMessageDialog(this, "导出失败：" + iOException.getMessage(), "错误", 0);
+                this.msgError("导出失败", "导出失败：" + iOException.getMessage());
             }
         }
 
@@ -2673,10 +2854,10 @@ public class LiuYaoApp {
             try {
                 java.util.List<LiuYaoHistory.Entry> list = this.history == null ? LiuYaoHistory.load() : this.history;
                 Files.write(file.toPath(), LiuYaoText.markdownAll(list).getBytes(StandardCharsets.UTF_8));
-                JOptionPane.showMessageDialog(this, "已导出 " + list.size() + " 条记录：\n" + file.getAbsolutePath(), "导出成功", 1);
+                this.msgInfo("导出成功", "已导出 " + list.size() + " 条记录：\n" + file.getAbsolutePath());
             }
             catch (IOException iOException) {
-                JOptionPane.showMessageDialog(this, "导出失败：" + iOException.getMessage(), "错误", 0);
+                this.msgError("导出失败", "导出失败：" + iOException.getMessage());
             }
         }
 
@@ -2716,7 +2897,7 @@ public class LiuYaoApp {
                 this.showToast("已发送到打印机");
             }
             catch (PrinterException printerException) {
-                JOptionPane.showMessageDialog(this, "打印失败：" + printerException.getMessage(), "错误", 0);
+                this.msgError("打印失败", "打印失败：" + printerException.getMessage());
             }
         }
 
@@ -2979,10 +3160,10 @@ public class LiuYaoApp {
             try {
                 LiuYaoApp.writeShareCard(this.chart, this.analysis, this.question, this.hostName, this.genderText(),
                         this.comment, this.yongPos, this.yongFu, file, 2.0);
-                JOptionPane.showMessageDialog(this, "图片已保存：\n" + file.getAbsolutePath(), "保存成功", 1);
+                this.msgInfo("保存成功", "图片已保存：\n" + file.getAbsolutePath());
             }
             catch (IOException iOException) {
-                JOptionPane.showMessageDialog(this, "保存失败：" + iOException.getMessage(), "错误", 0);
+                this.msgError("保存失败", "保存失败：" + iOException.getMessage());
             }
         }
 
