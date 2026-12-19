@@ -29,7 +29,7 @@ namespace LiuYaoSetup
         const string AppName = "六爻排盘";
         const string AppExe = "六爻排盘.exe";
         const string UninstallerExe = "卸载器.exe";
-        const string Version = "0.0.24";
+        const string Version = "0.0.25";
         const string RegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\LiuYao";
 
         private TextBox dirBox;
@@ -221,7 +221,22 @@ namespace LiuYaoSetup
                 {
                     try { p.Kill(); p.WaitForExit(5000); Log("结束进程 " + p.Id); } catch { }
                 }
-                Thread.Sleep(400);
+                // 也结束安装在目标目录里的其他进程（例如直接跑的 java）
+                foreach (Process p in Process.GetProcesses())
+                {
+                    try
+                    {
+                        string path = p.MainModule.FileName;
+                        if (path != null && path.StartsWith(target, StringComparison.OrdinalIgnoreCase))
+                        {
+                            p.Kill();
+                            p.WaitForExit(5000);
+                            Log("结束进程(路径) " + p.Id + " " + path);
+                        }
+                    }
+                    catch { }
+                }
+                Thread.Sleep(600);
 
                 SetProgress(30, "复制文件到 " + target + " ...");
                 Directory.CreateDirectory(target);
@@ -233,7 +248,22 @@ namespace LiuYaoSetup
                     string to = Path.Combine(target, rel);
                     string dir = Path.GetDirectoryName(to);
                     if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                    // 旧文件可能是只读的（jpackage 生成的 exe 带 ReadOnly），先去掉只读再覆盖
+                    if (File.Exists(to))
+                    {
+                        try
+                        {
+                            FileAttributes at = File.GetAttributes(to);
+                            if ((at & FileAttributes.ReadOnly) != 0)
+                            {
+                                File.SetAttributes(to, at & ~FileAttributes.ReadOnly);
+                            }
+                        }
+                        catch { }
+                    }
                     File.Copy(f, to, true);
+                    // 复制后清掉只读，避免下次升级再失败
+                    try { File.SetAttributes(to, FileAttributes.Normal); } catch { }
                     done++;
                     if (done % 5 == 0 || done == files.Length)
                     {
@@ -241,6 +271,21 @@ namespace LiuYaoSetup
                     }
                 }
                 Log("复制文件完成: " + files.Length + " 个");
+                // 清理旧版残留的 .ps1 安装/卸载脚本
+                foreach (string legacy in new string[] { "安装.ps1", "卸载.ps1" })
+                {
+                    try
+                    {
+                        string lp = Path.Combine(target, legacy);
+                        if (File.Exists(lp))
+                        {
+                            File.SetAttributes(lp, FileAttributes.Normal);
+                            File.Delete(lp);
+                            Log("删除旧脚本 " + legacy);
+                        }
+                    }
+                    catch { }
+                }
                 bar.Value = 85;
 
                 string exe = Path.Combine(target, AppExe);
