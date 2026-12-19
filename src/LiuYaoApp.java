@@ -70,7 +70,7 @@ import javax.swing.UIManager;
 
 public class LiuYaoApp {
     /** 版本号：每次修改递增末位（v0.0.N），显示在标题下方。 */
-    public static final String VERSION = "v0.0.25";
+    public static final String VERSION = "v0.0.26";
     static final int DESIGN_W = 1440;
     static final int DESIGN_H = 960;
     static final int[] SAMPLE_CAST = new int[]{6, 7, 7, 7, 7, 7};
@@ -1971,19 +1971,7 @@ public class LiuYaoApp {
                         return;
                     }
                     if (LiuYaoUpdate.isNewer(found.tag, VERSION)) {
-                        String msg = "发现新版本 " + found.tag + "（当前 " + VERSION + "）";
-                        if (found.notes != null && !found.notes.trim().isEmpty()) {
-                            String notes = found.notes.trim();
-                            if (notes.length() > 400) {
-                                notes = notes.substring(0, 400) + "…";
-                            }
-                            msg = msg + "\n\n" + notes;
-                        }
-                        msg = msg + "\n\n下载页：" + found.url;
-                        int r = ChartPanel.this.msgAsk("发现新版本", msg, new String[]{"打开下载页", "稍后"}, 0);
-                        if (r == 0) {
-                            LiuYaoUpdate.openUrl(found.url);
-                        }
+                        ChartPanel.this.showUpdateDialog(found);
                     } else if (manual) {
                         ChartPanel.this.msgInfo("检查更新", "当前已是最新版本（" + VERSION + "）");
                     }
@@ -1991,6 +1979,226 @@ public class LiuYaoApp {
             }, "liuyao-update");
             t.setDaemon(true);
             t.start();
+        }
+
+        // ── 新版提示窗口 ────────────────────────────────────────────────
+        /** 新版提示（仿 Readest 样式）：图标 + 文案 + 可滚动更新日志 + 下载进度 + 应用内下载安装。 */
+        private void showUpdateDialog(final LiuYaoUpdate.Release found) {
+            java.awt.Window owner = javax.swing.SwingUtilities.getWindowAncestor(this);
+            final javax.swing.JDialog dialog = new javax.swing.JDialog(owner, "发现新版本",
+                    java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+            dialog.setUndecorated(true);
+            final Color paper = new Color(251, 247, 238);
+            final Color cardBg = new Color(255, 253, 248);
+
+            javax.swing.JPanel card = new javax.swing.JPanel() {
+                @Override
+                protected void paintComponent(java.awt.Graphics graphics) {
+                    java.awt.Graphics2D g2 = (java.awt.Graphics2D) graphics.create();
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setColor(paper);
+                    g2.fillRoundRect(0, 0, getWidth(), getHeight(), 18, 18);
+                    g2.setColor(new Color(216, 199, 176));
+                    g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 18, 18);
+                    g2.dispose();
+                }
+            };
+            card.setOpaque(false);
+            card.setLayout(new javax.swing.BoxLayout(card, javax.swing.BoxLayout.Y_AXIS));
+            card.setBorder(javax.swing.BorderFactory.createEmptyBorder(22, 30, 20, 30));
+
+            // 标题行：关闭按钮
+            javax.swing.JPanel top = new javax.swing.JPanel(new java.awt.BorderLayout());
+            top.setOpaque(false);
+            top.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            javax.swing.JLabel close = new javax.swing.JLabel("×");
+            close.setFont(ChartPanel.body(18.0f));
+            close.setForeground(MUTED);
+            close.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+            close.addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override
+                public void mouseClicked(java.awt.event.MouseEvent e) {
+                    dialog.dispose();
+                }
+            });
+            top.add(close, java.awt.BorderLayout.EAST);
+            card.add(top);
+
+            // 图标
+            javax.swing.JLabel iconLabel = new javax.swing.JLabel();
+            try {
+                java.awt.Image icon = ChartPanel.icon();
+                if (icon != null) {
+                    iconLabel.setIcon(new javax.swing.ImageIcon(icon.getScaledInstance(76, 76, java.awt.Image.SCALE_SMOOTH)));
+                }
+            } catch (Exception ignored) { }
+            iconLabel.setAlignmentX(java.awt.Component.CENTER_ALIGNMENT);
+            card.add(javax.swing.Box.createVerticalStrut(2));
+            card.add(iconLabel);
+
+            // 标题 / 版本 / 提示
+            javax.swing.JLabel title = new javax.swing.JLabel("有新版本的 六爻排盘 可更新！");
+            title.setFont(ChartPanel.display(21.0f));
+            title.setForeground(INK);
+            title.setAlignmentX(java.awt.Component.CENTER_ALIGNMENT);
+            card.add(javax.swing.Box.createVerticalStrut(10));
+            card.add(title);
+
+            javax.swing.JLabel ver = new javax.swing.JLabel("六爻排盘 " + found.tag.substring(Math.max(0, found.tag.length() > 0 ? found.tag.indexOf('v') + 1 : 0))
+                    + " 可更新（已安装版本 " + VERSION + "）。");
+            ver.setFont(ChartPanel.body(13.5f));
+            ver.setForeground(INK);
+            ver.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            ver.setBorder(javax.swing.BorderFactory.createEmptyBorder(12, 2, 0, 0));
+            card.add(ver);
+
+            javax.swing.JLabel prompt = new javax.swing.JLabel("立即下载并安装？");
+            prompt.setFont(ChartPanel.body(13.5f));
+            prompt.setForeground(INK);
+            prompt.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            prompt.setBorder(javax.swing.BorderFactory.createEmptyBorder(6, 2, 0, 0));
+            card.add(prompt);
+
+            // 更新日志（可上下滚动）
+            javax.swing.JLabel notesTitle = new javax.swing.JLabel("更新日志");
+            notesTitle.setFont(ChartPanel.body(13.5f));
+            notesTitle.setForeground(INK);
+            notesTitle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            notesTitle.setBorder(javax.swing.BorderFactory.createEmptyBorder(14, 2, 6, 0));
+            card.add(notesTitle);
+
+            String notes = found.notes == null ? "" : found.notes.trim();
+            notes = notes.replace("\r", "");
+            if (notes.isEmpty()) {
+                notes = "（本版本暂无更新说明）";
+            }
+            javax.swing.JTextArea notesArea = new javax.swing.JTextArea(notes);
+            notesArea.setEditable(false);
+            notesArea.setLineWrap(true);
+            notesArea.setWrapStyleWord(false);
+            notesArea.setFont(ChartPanel.body(12.5f));
+            notesArea.setForeground(new Color(58, 50, 38));
+            notesArea.setBackground(cardBg);
+            notesArea.setBorder(javax.swing.BorderFactory.createEmptyBorder(10, 12, 10, 12));
+            notesArea.setCaretPosition(0);
+            javax.swing.JScrollPane notesScroll = new javax.swing.JScrollPane(notesArea);
+            notesScroll.setBorder(javax.swing.BorderFactory.createLineBorder(new Color(224, 210, 190)));
+            notesScroll.getViewport().setBackground(cardBg);
+            notesScroll.setPreferredSize(new java.awt.Dimension(460, 170));
+            notesScroll.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, 170));
+            notesScroll.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            notesScroll.getVerticalScrollBar().setUnitIncrement(18);
+            notesScroll.setVerticalScrollBarPolicy(javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_ALWAYS);
+            card.add(notesScroll);
+
+            // 进度
+            final javax.swing.JProgressBar bar = new javax.swing.JProgressBar(0, 100);
+            bar.setValue(0);
+            bar.setStringPainted(false);
+            bar.setForeground(CINNABAR);
+            bar.setBackground(new Color(236, 226, 210));
+            bar.setBorderPainted(false);
+            bar.setMaximumSize(new java.awt.Dimension(460, 10));
+            bar.setPreferredSize(new java.awt.Dimension(460, 10));
+            bar.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            bar.setVisible(false);
+            final javax.swing.JLabel status = new javax.swing.JLabel("正在下载 0 MB / 0 MB");
+            status.setFont(ChartPanel.body(11.5f));
+            status.setForeground(MUTED);
+            status.setAlignmentX(java.awt.Component.CENTER_ALIGNMENT);
+            status.setVisible(false);
+            card.add(javax.swing.Box.createVerticalStrut(12));
+            card.add(bar);
+            card.add(status);
+
+            // 按钮
+            javax.swing.JPanel btns = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 10, 0));
+            btns.setOpaque(false);
+            btns.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            final PaperButton laterBtn = new PaperButton("稍后", false);
+            final PaperButton installBtn = new PaperButton("下载并安装", true);
+            laterBtn.addActionListener(e -> dialog.dispose());
+            installBtn.addActionListener(e -> {
+                LiuYaoUpdate.Release.Asset installer = null;
+                for (LiuYaoUpdate.Release.Asset asset : found.assets) {
+                    String nm = asset.name.toLowerCase(java.util.Locale.ROOT);
+                    if (nm.endsWith(".exe") && (installer == null || nm.contains("installer") || nm.contains("setup"))) {
+                        installer = asset;
+                    }
+                }
+                if (installer == null) {
+                    ChartPanel.this.msgInfo("更新", "该版本未提供安装器附件，已为你打开下载页。");
+                    LiuYaoUpdate.openUrl(found.url);
+                    dialog.dispose();
+                    return;
+                }
+                laterBtn.setEnabled(false);
+                installBtn.setEnabled(false);
+                bar.setVisible(true);
+                status.setVisible(true);
+                status.setText("正在下载 0 MB / 0 MB");
+                final String url = installer.url;
+                final String fallback = "liuyao-setup-" + found.tag.replaceAll("[^0-9.]", "") + ".exe";
+                Thread worker = new Thread(() -> {
+                    try {
+                        java.io.File file = LiuYaoUpdate.download(url,
+                                new java.io.File(System.getProperty("java.io.tmpdir"), "liuyao-update"),
+                                fallback, (got, total) -> javax.swing.SwingUtilities.invokeLater(() -> {
+                                    if (total > 0) {
+                                        bar.setValue((int) Math.min(100, got * 100 / total));
+                                        status.setText(String.format(java.util.Locale.ROOT, "正在下载 %.1f MB / %.1f MB",
+                                                got / 1048576.0, total / 1048576.0));
+                                    } else {
+                                        bar.setIndeterminate(true);
+                                        status.setText(String.format(java.util.Locale.ROOT, "正在下载 %.1f MB", got / 1048576.0));
+                                    }
+                                }));
+                        javax.swing.SwingUtilities.invokeLater(() -> {
+                            bar.setIndeterminate(false);
+                            bar.setValue(100);
+                            status.setText("下载完成，正在启动安装程序…");
+                            try {
+                                new ProcessBuilder(file.getAbsolutePath(), "/silent").start();
+                            } catch (Exception ex) {
+                                status.setText("启动安装程序失败：" + ex.getMessage());
+                                installBtn.setEnabled(true);
+                                laterBtn.setEnabled(true);
+                                return;
+                            }
+                            dialog.dispose();
+                            Thread exitThread = new Thread(() -> {
+                                try {
+                                    Thread.sleep(700);
+                                } catch (InterruptedException ignored) { }
+                                System.exit(0);
+                            });
+                            exitThread.setDaemon(true);
+                            exitThread.start();
+                        });
+                    } catch (Exception ex) {
+                        javax.swing.SwingUtilities.invokeLater(() -> {
+                            bar.setIndeterminate(false);
+                            bar.setVisible(false);
+                            status.setText("下载失败：" + ex.getMessage() + "；可稍后重试或到发布页手动下载。");
+                            installBtn.setEnabled(true);
+                            laterBtn.setEnabled(true);
+                        });
+                    }
+                }, "liuyao-download");
+                worker.setDaemon(true);
+                worker.start();
+            });
+            btns.add(laterBtn);
+            btns.add(installBtn);
+            card.add(javax.swing.Box.createVerticalStrut(12));
+            card.add(btns);
+
+            dialog.setContentPane(card);
+            dialog.getRootPane().registerKeyboardAction(e -> dialog.dispose(),
+                    javax.swing.KeyStroke.getKeyStroke("ESCAPE"), javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+            dialog.pack();
+            dialog.setLocationRelativeTo(owner == null ? this : owner);
+            dialog.setVisible(true);
         }
 
         // ── 更新日志 ────────────────────────────────────────────────────
