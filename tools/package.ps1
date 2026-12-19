@@ -28,7 +28,7 @@ if ($LASTEXITCODE -ne 0) { throw "build failed" }
 # 2) 精简运行时（与线上一致：5 个模块）
 $rt = Join-Path $root "build\runtime-img"
 Remove-Item -Recurse -Force $rt -ErrorAction SilentlyContinue
-& "$jdk\jlink.exe" --add-modules java.base,java.desktop,java.datatransfer,java.prefs,java.xml `
+& "$jdk\jlink.exe" --add-modules java.base,java.desktop,java.datatransfer,java.prefs,java.xml,jdk.crypto.ec `
     --output $rt --strip-debug --no-header-files --no-man-pages --compress=2
 if ($LASTEXITCODE -ne 0) { throw "jlink failed" }
 
