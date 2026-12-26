@@ -1,0 +1,3 @@
+LiuYao user server started on http://127.0.0.1:8787
+Admin page: http://127.0.0.1:8787/admin?key=liuyao-admin
+[提示] 未配置 smtpAuthCode：验证码为测试模式（接口直接返回 testCode，不会发邮件）
