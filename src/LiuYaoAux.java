@@ -162,9 +162,6 @@ final class LiuYaoAux {
         if (!x.isEmpty()) {
             return x;
         }
-        if (sanHe(a, b)) {
-            return "半合";
-        }
         return "";
     }
 
