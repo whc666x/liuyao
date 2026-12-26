@@ -28,7 +28,7 @@ if ($LASTEXITCODE -ne 0) { throw "build failed" }
 # 2) 精简运行时（与线上一致：5 个模块）
 $rt = Join-Path $root "build\runtime-img"
 Remove-Item -Recurse -Force $rt -ErrorAction SilentlyContinue
-& "$jdk\jlink.exe" --add-modules java.base,java.desktop,java.datatransfer,java.prefs,java.xml,jdk.crypto.ec `
+& "$jdk\jlink.exe" --add-modules java.base,java.desktop,java.datatransfer,java.prefs,java.xml,jdk.crypto.ec,jdk.httpserver `
     --output $rt --strip-debug --no-header-files --no-man-pages --compress=2
 if ($LASTEXITCODE -ne 0) { throw "jlink failed" }
 
@@ -57,6 +57,15 @@ $coinsSrc = Join-Path $root 'build\coins-default'
 $coinsDst = Join-Path $img 'coins'
 New-Item -ItemType Directory -Force -Path $coinsDst | Out-Null
 if (Test-Path $coinsSrc) { Get-ChildItem $coinsSrc -File | Copy-Item -Destination $coinsDst -Force }
+
+# 3.6) 用户系统后端（本地管理后台）：随应用一起分发，应用启动时如本地后端未运行会自动启动
+$srvSrc = Join-Path $root 'server'
+$srvDst = Join-Path $img 'server'
+New-Item -ItemType Directory -Force -Path $srvDst | Out-Null
+foreach ($sf in @('liuyao-server.jar', 'liuyao-server.properties', '启动后端.bat')) {
+    $sp = Join-Path $srvSrc $sf
+    if (Test-Path $sp) { Copy-Item $sp $srvDst -Force }
+}
 
 # 4) 安装/卸载脚本 + 回滚备份
 $img = Join-Path $dist "六爻排盘"
