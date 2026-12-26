@@ -92,7 +92,7 @@ public class MainActivity extends Activity {
         titleBox.addView(title);
 
         TextView ver = new TextView(this);
-        ver.setText("v0.0.31 · 手机版");
+        ver.setText("v0.0.32 · 手机版");
         ver.setTextColor(MUTED);
         ver.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         titleBox.addView(ver);
