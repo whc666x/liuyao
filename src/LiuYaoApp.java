@@ -1360,6 +1360,14 @@ public class LiuYaoApp {
                     this.openOverlay(5);
                     break;
                 }
+                case "avatarMenu": {
+                    if (this.loggedIn) {
+                        this.showAccountDialog();
+                    } else {
+                        this.showAuthDialog(false);
+                    }
+                    break;
+                }
                 case "comment": {
                     this.openComment();
                     break;
@@ -2684,22 +2692,22 @@ public class LiuYaoApp {
             this.overlaySwitch(graphics2D, "setAutoUpdate", n, n2 + 324, w, "启动时自动检查更新", this.autoUpdate);
             this.overlaySwitch(graphics2D, "setChartOnly", n, n2 + 360, w,
                     "仅排盘（不填档案 / 不强制姓名问题 / 禁止表格导出）", this.chartOnly);
-            this.smallButton(graphics2D, "openAppDir", n, n2 + 400, w, 32, "打开应用位置");
-            boolean hq = "copyQQ".equals(this.hovered);
-            ChartPanel.text(graphics2D, "作者 QQ：3226960965（点击复制）", n, rectangle.y + 550, ChartPanel.body(11.0f), hq ? CINNABAR : MUTED);
-            this.registerOverlay("copyQQ", n - 4, rectangle.y + 534, 340, 24);
-            boolean hm = "copyMail".equals(this.hovered);
-            ChartPanel.text(graphics2D, "邮箱：whc666x@gmail.com（点击复制）", n, rectangle.y + 574, ChartPanel.body(11.0f), hm ? CINNABAR : MUTED);
-            this.registerOverlay("copyMail", n - 4, rectangle.y + 558, 360, 24);
-            int n3 = rectangle.y + 610;
+            int n3 = rectangle.y + 550;
             ChartPanel.text(graphics2D, "日冲：旺为暗动，衰为日破", n, n3, ChartPanel.body(11.0f), FAINT);
             ChartPanel.text(graphics2D, "入墓：日墓 / 月墓", n, n3 + 20, ChartPanel.body(11.0f), FAINT);
             ChartPanel.text(graphics2D, "注解：日月刑冲合害 · 旺衰 · 动变", n, n3 + 40, ChartPanel.body(11.0f), FAINT);
             ChartPanel.text(graphics2D, "点击任一爻行可看逐爻详断", n, n3 + 60, ChartPanel.body(11.0f), FAINT);
-            this.overlayButton(graphics2D, "feedbackDlg", rectangle.x + 40, rectangle.y + rectangle.height - 64, 104, 40, "Bug & 建议", null, false);
-            this.overlayButton(graphics2D, "openChangelog", rectangle.x + 152, rectangle.y + rectangle.height - 64, 104, 40, "更新日志", null, false);
-            this.overlayButton(graphics2D, "checkUpdate", rectangle.x + 264, rectangle.y + rectangle.height - 64, 104, 40, "检查更新", null, false);
-            this.overlayButton(graphics2D, "setClose", rectangle.x + rectangle.width - 160, rectangle.y + rectangle.height - 64, 116, 40, "关闭", null, true);
+            this.overlayButton(graphics2D, "feedbackDlg", rectangle.x + 40, rectangle.y + rectangle.height - 96, 104, 40, "Bug & 建议", null, false);
+            this.overlayButton(graphics2D, "openChangelog", rectangle.x + 152, rectangle.y + rectangle.height - 96, 104, 40, "更新日志", null, false);
+            this.overlayButton(graphics2D, "checkUpdate", rectangle.x + 264, rectangle.y + rectangle.height - 96, 104, 40, "检查更新", null, false);
+            this.overlayButton(graphics2D, "setClose", rectangle.x + rectangle.width - 160, rectangle.y + rectangle.height - 96, 116, 40, "关闭", null, true);
+            int ay = rectangle.y + rectangle.height - 26;
+            boolean hq = "copyQQ".equals(this.hovered);
+            ChartPanel.text(graphics2D, "QQ：3226960965（点击复制）", n, ay, ChartPanel.body(11.0f), hq ? CINNABAR : MUTED);
+            this.registerOverlay("copyQQ", n - 4, ay - 16, 196, 24);
+            boolean hm = "copyMail".equals(this.hovered);
+            ChartPanel.text(graphics2D, "邮箱：whc666x@gmail.com（点击复制）", n + 205, ay, ChartPanel.body(11.0f), hm ? CINNABAR : MUTED);
+            this.registerOverlay("copyMail", n + 201, ay - 16, 290, 24);
         }
 
         /** 竖列开关行（左文字 + 右滑动开关）。 */
@@ -3279,7 +3287,7 @@ public class LiuYaoApp {
                 this.overlayButton(graphics2D, "detSide", rectangle.x + 326, rectangle.y + rectangle.height - 64, 130, 40,
                         this.detailSide == 1 ? "看飞神" : "看伏神", null, false);
             }
-            this.overlayButton(graphics2D, "detClose", rectangle.x + rectangle.width - 160, rectangle.y + rectangle.height - 64, 116, 40, "关闭", null, false);
+            this.overlayButton(graphics2D, "detClose", rectangle.x + rectangle.width - 160, rectangle.y + rectangle.height - 96, 116, 40, "关闭", null, false);
         }
 
         // ══════════════════════════════════════════════════════════════════
