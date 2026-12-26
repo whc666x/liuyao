@@ -70,7 +70,7 @@ import javax.swing.UIManager;
 
 public class LiuYaoApp {
     /** 版本号：每次修改递增末位（v0.0.N），显示在标题下方。 */
-    public static final String VERSION = "v0.0.32";
+    public static final String VERSION = "v0.0.33";
     static final int DESIGN_W = 1440;
     static final int DESIGN_H = 960;
     static final int[] SAMPLE_CAST = new int[]{6, 7, 7, 7, 7, 7};
@@ -192,6 +192,20 @@ public class LiuYaoApp {
                 // 忽略：某些无头/受限环境不支持最大化
             }
 
+            // 启动时校验登录 token（未登录 → 只能仅排盘）
+            if (!chartPanel.authToken.isEmpty()) {
+                final ChartPanel cp = chartPanel;
+                Thread t = new Thread(() -> {
+                    java.util.Map<String, String> r = LiuYaoAuth.me(cp.authToken);
+                    javax.swing.SwingUtilities.invokeLater(() -> cp.onAuthChecked(r));
+                }, "liuyao-auth");
+                t.setDaemon(true);
+                t.start();
+            } else {
+                chartPanel.loggedIn = false;
+                chartPanel.chartOnly = true;
+                chartPanel.showToast("未登录：当前仅排盘（设置里可登录 / 注册）");
+            }
             // 启动时后台检查更新（失败/无网络静默忽略）；可用 -Dliuyao.noupdate=true 关闭
             if (!Boolean.getBoolean("liuyao.noupdate") && chartPanel.autoUpdate && System.getProperty("liuyao.demo") == null) {
                 try {
@@ -893,7 +907,13 @@ public class LiuYaoApp {
         private String extra = "";
         private String verified = "未知";
         private boolean archiveReady = false;
-        private boolean chartOnly = LiuYaoApp.loadChartOnlyPref();
+        // 用户系统登录态（token 存 settings.properties）
+        private String authToken = LiuYaoApp.loadSettings().getProperty("authToken", "").trim();
+        private String authAccount = LiuYaoApp.loadSettings().getProperty("authAccount", "").trim();
+        private String authEmail = "";
+        private String authPhone = "";
+        private boolean loggedIn = !this.authToken.isEmpty();
+        private boolean chartOnly = true; // 未登录强制仅排盘；登录校验通过后再按偏好设置
         private int onlineAnimFrame;
         private javax.swing.Timer onlineTimer;
         private int[] coinFaces = new int[]{0, 0, 0};
@@ -1554,7 +1574,7 @@ public class LiuYaoApp {
                     return new Rectangle(340, 168, 760, 584);
                 }
                 case 5: {
-                    return new Rectangle(440, 160, 560, 560);
+                    return new Rectangle(440, 90, 560, 680);
                 }
                 case 6: {
                     return new Rectangle(300, 56, 840, 848);
@@ -2654,11 +2674,24 @@ public class LiuYaoApp {
                     "详解：" + (this.detailMode == 0 ? "飞伏同页" : "飞伏分页"), this.detailMode == 0);
             this.smallButton(graphics2D, "setUser", n, n2 + 200, 250, 30, "用户：" + LiuYaoApp.loadUserPref());
             this.smallButton(graphics2D, "aiPrompt", n + 280, n2 + 200, 240, 30, "复制 AI 提示词");
-            int n3 = rectangle.y + 410;
+            int n3 = rectangle.y + 396;
             ChartPanel.text(graphics2D, "日冲：旺为暗动，衰为日破", n, n3, ChartPanel.body(11.0f), FAINT);
             ChartPanel.text(graphics2D, "入墓：日墓 / 月墓", n, n3 + 20, ChartPanel.body(11.0f), FAINT);
             ChartPanel.text(graphics2D, "注解：日月刑冲合害 · 旺衰 · 动变", n, n3 + 40, ChartPanel.body(11.0f), FAINT);
             ChartPanel.text(graphics2D, "点击任一爻行可看逐爻详断", n, n3 + 60, ChartPanel.body(11.0f), FAINT);
+            boolean hq = "copyQQ".equals(this.hovered);
+            ChartPanel.text(graphics2D, "作者 QQ：3226960965（点击复制）", n, rectangle.y + 476, ChartPanel.body(11.0f), hq ? CINNABAR : MUTED);
+            this.registerOverlay("copyQQ", n - 4, rectangle.y + 460, 340, 24);
+            boolean hm = "copyMail".equals(this.hovered);
+            ChartPanel.text(graphics2D, "邮箱：whc666x@gmail.com（点击复制）", n, rectangle.y + 500, ChartPanel.body(11.0f), hm ? CINNABAR : MUTED);
+            this.registerOverlay("copyMail", n - 4, rectangle.y + 484, 360, 24);
+            this.overlayButton(graphics2D, "authButton", rectangle.x + 40, rectangle.y + rectangle.height - 112, 120, 36,
+                    this.loggedIn ? "退出登录" : "登录 / 注册", null, false);
+            this.overlayButton(graphics2D, "feedbackDlg", rectangle.x + 170, rectangle.y + rectangle.height - 112, 120, 36, "Bug & 建议", null, false);
+            ChartPanel.text(graphics2D, this.ellipsis(graphics2D,
+                            this.loggedIn ? ("已登录：" + this.authAccount) : "未登录（仅排盘）", 226.0f, ChartPanel.body(11.0f)),
+                    rectangle.x + 306.0f, rectangle.y + rectangle.height - 88, ChartPanel.body(11.0f),
+                    this.loggedIn ? MUTED : CINNABAR);
             this.overlayButton(graphics2D, "openChangelog", rectangle.x + 40, rectangle.y + rectangle.height - 64, 132, 40, "更新日志", null, false);
             this.overlayButton(graphics2D, "checkUpdate", rectangle.x + 184, rectangle.y + rectangle.height - 64, 132, 40, "检查更新", null, false);
             this.overlayButton(graphics2D, "setClose", rectangle.x + rectangle.width - 160, rectangle.y + rectangle.height - 64, 116, 40, "关闭", null, true);
@@ -3308,9 +3341,36 @@ public class LiuYaoApp {
                     return;
                 }
                 case "setChartOnly": {
+                    if (!this.loggedIn) {
+                        this.msgWarn("需要登录", "未登录只能使用仅排盘。请先登录 / 注册后再关闭仅排盘。");
+                        return;
+                    }
                     this.chartOnly = !this.chartOnly;
                     LiuYaoApp.saveChartOnlyPref(this.chartOnly);
                     this.repaint();
+                    return;
+                }
+                case "authButton": {
+                    if (this.loggedIn) {
+                        int r = this.msgAsk("账号", "当前登录：" + this.authAccount, new String[]{"退出登录", "取消"}, 1);
+                        if (r == 0) {
+                            this.doLogout();
+                        }
+                    } else {
+                        this.showAuthDialog();
+                    }
+                    return;
+                }
+                case "feedbackDlg": {
+                    this.showFeedbackDialog();
+                    return;
+                }
+                case "copyQQ": {
+                    this.copyToClipboard("3226960965", "已复制作者 QQ：3226960965");
+                    return;
+                }
+                case "copyMail": {
+                    this.copyToClipboard("whc666x@gmail.com", "已复制邮箱：whc666x@gmail.com");
                     return;
                 }
                 case "setDetailMode": {
@@ -3712,8 +3772,354 @@ public class LiuYaoApp {
             }
         }
 
+        /** 复制文本到剪贴板并提示。 */
+        private void copyToClipboard(String text, String toast) {
+            try {
+                Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null);
+                this.showToast(toast);
+            } catch (RuntimeException runtimeException) {
+                this.showToast("复制失败：" + runtimeException.getMessage());
+            }
+        }
+
+        /** 启动时 token 校验结果。 */
+        private void onAuthChecked(java.util.Map<String, String> r) {
+            if ("true".equals(r.get("ok"))) {
+                this.loggedIn = true;
+                this.authAccount = r.getOrDefault("account", this.authAccount);
+                this.authEmail = r.getOrDefault("email", "");
+                this.authPhone = r.getOrDefault("phone", "");
+                this.chartOnly = LiuYaoApp.loadChartOnlyPref();
+            } else {
+                this.loggedIn = false;
+                this.authToken = "";
+                this.authAccount = "";
+                java.util.Properties p = LiuYaoApp.loadSettings();
+                p.remove("authToken");
+                p.remove("authAccount");
+                LiuYaoApp.storeSettings(p);
+                this.chartOnly = true;
+                this.showToast("登录已失效，当前为仅排盘");
+            }
+            this.repaint();
+        }
+
+        /** 登录/注册成功后的状态更新。 */
+        private void handleAuthOk(java.util.Map<String, String> r) {
+            this.authToken = r.getOrDefault("token", "");
+            this.authAccount = r.getOrDefault("account", "");
+            this.authEmail = r.getOrDefault("email", "");
+            this.authPhone = r.getOrDefault("phone", "");
+            this.loggedIn = true;
+            java.util.Properties p = LiuYaoApp.loadSettings();
+            p.setProperty("authToken", this.authToken);
+            p.setProperty("authAccount", this.authAccount);
+            LiuYaoApp.storeSettings(p);
+            this.chartOnly = LiuYaoApp.loadChartOnlyPref();
+            this.archiveReady = false;
+            this.repaint();
+            this.showToast("已登录：" + this.authAccount);
+        }
+
+        private void doLogout() {
+            final String token = this.authToken;
+            this.authToken = "";
+            this.authAccount = "";
+            this.authEmail = "";
+            this.authPhone = "";
+            this.loggedIn = false;
+            this.chartOnly = true;
+            java.util.Properties p = LiuYaoApp.loadSettings();
+            p.remove("authToken");
+            p.remove("authAccount");
+            LiuYaoApp.storeSettings(p);
+            this.repaint();
+            this.showToast("已退出登录，当前为仅排盘");
+            if (!token.isEmpty()) {
+                Thread t = new Thread(() -> LiuYaoAuth.logout(token), "liuyao-logout");
+                t.setDaemon(true);
+                t.start();
+            }
+        }
+
+        private javax.swing.JPasswordField dialogPasswordField() {
+            javax.swing.JPasswordField f = new javax.swing.JPasswordField();
+            f.setFont(ChartPanel.body(13.0f));
+            f.setBackground(new java.awt.Color(255, 253, 248));
+            f.setForeground(INK);
+            f.setCaretColor(CINNABAR);
+            f.setBorder(javax.swing.BorderFactory.createCompoundBorder(
+                    javax.swing.BorderFactory.createLineBorder(new java.awt.Color(212, 194, 169)),
+                    javax.swing.BorderFactory.createEmptyBorder(6, 10, 6, 10)));
+            return f;
+        }
+
+        /** 登录 / 注册弹窗（邮箱或手机号 + 密码 + 验证码）。 */
+        private void showAuthDialog() {
+            java.awt.Window owner = javax.swing.SwingUtilities.getWindowAncestor(this);
+            final javax.swing.JDialog dialog = new javax.swing.JDialog(owner, "登录 / 注册", java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+            dialog.setUndecorated(true);
+            final javax.swing.JPanel card = new javax.swing.JPanel(new java.awt.BorderLayout(0, 10)) {
+                @Override
+                protected void paintComponent(java.awt.Graphics graphics) {
+                    java.awt.Graphics2D g2 = (java.awt.Graphics2D) graphics.create();
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setColor(new Color(251, 247, 238));
+                    g2.fillRoundRect(0, 0, getWidth(), getHeight(), 18, 18);
+                    g2.setColor(BORDER);
+                    g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 18, 18);
+                    g2.dispose();
+                }
+            };
+            card.setOpaque(false);
+            card.setBorder(javax.swing.BorderFactory.createEmptyBorder(20, 26, 18, 26));
+            javax.swing.JLabel titleLabel = new javax.swing.JLabel("登录 / 注册");
+            titleLabel.setFont(ChartPanel.display(19.0f));
+            titleLabel.setForeground(INK);
+            titleLabel.setBorder(javax.swing.BorderFactory.createCompoundBorder(
+                    javax.swing.BorderFactory.createMatteBorder(0, 4, 0, 0, CINNABAR),
+                    javax.swing.BorderFactory.createEmptyBorder(0, 10, 0, 0)));
+            card.add(titleLabel, java.awt.BorderLayout.NORTH);
+
+            javax.swing.JPanel form = new javax.swing.JPanel();
+            form.setOpaque(false);
+            form.setLayout(new javax.swing.BoxLayout(form, javax.swing.BoxLayout.Y_AXIS));
+            final boolean[] isReg = new boolean[]{false};
+            final PaperButton loginTab = new PaperButton("登录", true);
+            final PaperButton regTab = new PaperButton("注册", false);
+            javax.swing.JPanel tabs = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 0));
+            tabs.setOpaque(false);
+            tabs.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            tabs.add(loginTab);
+            tabs.add(regTab);
+            final javax.swing.JTextField accountField = this.hintField("", "邮箱或手机号");
+            final javax.swing.JPasswordField passwordField = this.dialogPasswordField();
+            final javax.swing.JTextField codeField = this.hintField("", "6 位验证码");
+            final PaperButton sendBtn = new PaperButton("发送验证码", false);
+            javax.swing.JPanel codeRow = new javax.swing.JPanel(new java.awt.BorderLayout(8, 0));
+            codeRow.setOpaque(false);
+            codeRow.add(codeField, java.awt.BorderLayout.CENTER);
+            codeRow.add(sendBtn, java.awt.BorderLayout.EAST);
+            final javax.swing.JPanel codeRowHolder = new javax.swing.JPanel(new java.awt.BorderLayout());
+            codeRowHolder.setOpaque(false);
+            codeRowHolder.add(codeRow, java.awt.BorderLayout.CENTER);
+            final javax.swing.JLabel status = new javax.swing.JLabel(" ");
+            status.setFont(ChartPanel.body(11.5f));
+            status.setForeground(CINNABAR);
+            status.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            final PaperButton cancel = new PaperButton("取消", false);
+            final PaperButton submit = new PaperButton("登录", true);
+            final PaperButton serverBtn = new PaperButton("服务器", false);
+            serverBtn.addActionListener(e -> {
+                String u = this.inputDialog("服务器地址", "用户系统后端地址（例如 http://127.0.0.1:8787）", LiuYaoAuth.serverUrl());
+                if (u != null && !u.trim().isEmpty()) {
+                    LiuYaoAuth.setServerUrl(u.trim());
+                    status.setText("服务器已设为：" + LiuYaoAuth.serverUrl());
+                }
+            });
+            tabs.add(serverBtn);
+
+            this.addFormRow(form, "账号", accountField, 38);
+            this.addFormRow(form, "密码", passwordField, 38);
+            this.addFormRow(form, "验证码", codeRowHolder, 38);
+            form.add(tabs);
+            form.add(javax.swing.Box.createVerticalStrut(6));
+            form.add(status);
+            card.add(form, java.awt.BorderLayout.CENTER);
+
+            Runnable applyMode = () -> {
+                codeRowHolder.setVisible(isReg[0]);
+                submit.setText(isReg[0] ? "注册" : "登录");
+                loginTab.setPrimary(!isReg[0]);
+                regTab.setPrimary(isReg[0]);
+                status.setText(" ");
+                dialog.pack();
+                dialog.setLocationRelativeTo(owner);
+            };
+            loginTab.addActionListener(e -> {
+                isReg[0] = false;
+                applyMode.run();
+            });
+            regTab.addActionListener(e -> {
+                isReg[0] = true;
+                applyMode.run();
+            });
+            codeRowHolder.setVisible(false);
+
+            sendBtn.addActionListener(e -> {
+                String acc = accountField.getText() == null ? "" : accountField.getText().trim();
+                if (acc.isEmpty()) {
+                    status.setText("请先填写邮箱或手机号");
+                    return;
+                }
+                sendBtn.setEnabled(false);
+                status.setText("正在发送验证码…");
+                Thread t = new Thread(() -> {
+                    java.util.Map<String, String> r = LiuYaoAuth.sendCode(acc);
+                    javax.swing.SwingUtilities.invokeLater(() -> {
+                        sendBtn.setEnabled(true);
+                        if ("true".equals(r.get("ok"))) {
+                            String tc = r.get("testCode");
+                            if (tc != null && !tc.isEmpty()) {
+                                codeField.setText(tc);
+                                status.setText("测试模式：验证码已填入 " + tc);
+                            } else {
+                                status.setText(r.getOrDefault("message", "验证码已发送"));
+                            }
+                        } else {
+                            status.setText("发送失败：" + r.getOrDefault("error", ""));
+                        }
+                    });
+                }, "liuyao-send-code");
+                t.setDaemon(true);
+                t.start();
+            });
+
+            submit.addActionListener(e -> {
+                String acc = accountField.getText() == null ? "" : accountField.getText().trim();
+                String pw = new String(passwordField.getPassword());
+                if (acc.isEmpty() || pw.isEmpty()) {
+                    status.setText("请填写账号和密码");
+                    return;
+                }
+                final boolean reg = isReg[0];
+                submit.setEnabled(false);
+                status.setText(reg ? "正在注册…" : "正在登录…");
+                Thread t = new Thread(() -> {
+                    java.util.Map<String, String> r = reg
+                            ? LiuYaoAuth.register(acc, pw, codeField.getText() == null ? "" : codeField.getText().trim())
+                            : LiuYaoAuth.login(acc, pw);
+                    javax.swing.SwingUtilities.invokeLater(() -> {
+                        submit.setEnabled(true);
+                        if ("true".equals(r.get("ok"))) {
+                            this.handleAuthOk(r);
+                            dialog.dispose();
+                        } else {
+                            status.setText(r.getOrDefault("error", "操作失败"));
+                        }
+                    });
+                }, "liuyao-auth");
+                t.setDaemon(true);
+                t.start();
+            });
+            cancel.addActionListener(e -> dialog.dispose());
+            javax.swing.JPanel btns = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 10, 0));
+            btns.setOpaque(false);
+            btns.add(cancel);
+            btns.add(submit);
+            card.add(btns, java.awt.BorderLayout.SOUTH);
+
+            dialog.setContentPane(card);
+            dialog.getRootPane().setDefaultButton(submit);
+            dialog.getRootPane().registerKeyboardAction(e -> dialog.dispose(),
+                    javax.swing.KeyStroke.getKeyStroke("ESCAPE"), javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+            dialog.pack();
+            dialog.setLocationRelativeTo(owner);
+            dialog.setVisible(true);
+        }
+
+        /** Bug & 建议反馈弹窗（存后台 + 邮件通知作者）。 */
+        private void showFeedbackDialog() {
+            java.awt.Window owner = javax.swing.SwingUtilities.getWindowAncestor(this);
+            final javax.swing.JDialog dialog = new javax.swing.JDialog(owner, "Bug & 建议", java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+            dialog.setUndecorated(true);
+            final javax.swing.JPanel card = new javax.swing.JPanel(new java.awt.BorderLayout(0, 10)) {
+                @Override
+                protected void paintComponent(java.awt.Graphics graphics) {
+                    java.awt.Graphics2D g2 = (java.awt.Graphics2D) graphics.create();
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setColor(new Color(251, 247, 238));
+                    g2.fillRoundRect(0, 0, getWidth(), getHeight(), 18, 18);
+                    g2.setColor(BORDER);
+                    g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 18, 18);
+                    g2.dispose();
+                }
+            };
+            card.setOpaque(false);
+            card.setBorder(javax.swing.BorderFactory.createEmptyBorder(20, 26, 18, 26));
+            javax.swing.JLabel titleLabel = new javax.swing.JLabel("Bug & 建议");
+            titleLabel.setFont(ChartPanel.display(19.0f));
+            titleLabel.setForeground(INK);
+            titleLabel.setBorder(javax.swing.BorderFactory.createCompoundBorder(
+                    javax.swing.BorderFactory.createMatteBorder(0, 4, 0, 0, CINNABAR),
+                    javax.swing.BorderFactory.createEmptyBorder(0, 10, 0, 0)));
+            card.add(titleLabel, java.awt.BorderLayout.NORTH);
+
+            javax.swing.JPanel form = new javax.swing.JPanel();
+            form.setOpaque(false);
+            form.setLayout(new javax.swing.BoxLayout(form, javax.swing.BoxLayout.Y_AXIS));
+            final javax.swing.JTextArea area = new javax.swing.JTextArea();
+            area.setFont(ChartPanel.body(13.0f));
+            area.setForeground(INK);
+            area.setBackground(new java.awt.Color(255, 253, 248));
+            area.setLineWrap(true);
+            area.setWrapStyleWord(false);
+            area.setBorder(javax.swing.BorderFactory.createCompoundBorder(
+                    javax.swing.BorderFactory.createLineBorder(new java.awt.Color(212, 194, 169)),
+                    javax.swing.BorderFactory.createEmptyBorder(8, 10, 8, 10)));
+            javax.swing.JScrollPane scroll = new javax.swing.JScrollPane(area);
+            scroll.setPreferredSize(new java.awt.Dimension(460, 160));
+            scroll.setMaximumSize(new java.awt.Dimension(460, 160));
+            scroll.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            scroll.setBorder(javax.swing.BorderFactory.createLineBorder(new java.awt.Color(212, 194, 169)));
+            final javax.swing.JTextField contactField = this.hintField("", "联系方式（选填，方便回复）");
+            final javax.swing.JLabel status = new javax.swing.JLabel(" ");
+            status.setFont(ChartPanel.body(11.5f));
+            status.setForeground(CINNABAR);
+            status.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            form.add(scroll);
+            form.add(javax.swing.Box.createVerticalStrut(8));
+            this.addFormRow(form, "联系方式", contactField, 38);
+            form.add(status);
+            card.add(form, java.awt.BorderLayout.CENTER);
+
+            javax.swing.JPanel btns = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 10, 0));
+            btns.setOpaque(false);
+            final PaperButton cancel = new PaperButton("取消", false);
+            final PaperButton send = new PaperButton("发送", true);
+            cancel.addActionListener(e -> dialog.dispose());
+            send.addActionListener(e -> {
+                String content = area.getText() == null ? "" : area.getText().trim();
+                if (content.isEmpty()) {
+                    status.setText("请填写反馈内容");
+                    return;
+                }
+                send.setEnabled(false);
+                status.setText("正在发送…");
+                final String contact = contactField.getText() == null ? "" : contactField.getText().trim();
+                Thread t = new Thread(() -> {
+                    java.util.Map<String, String> r = LiuYaoAuth.feedback(this.authToken, content, contact);
+                    javax.swing.SwingUtilities.invokeLater(() -> {
+                        send.setEnabled(true);
+                        if ("true".equals(r.get("ok"))) {
+                            dialog.dispose();
+                            this.msgInfo("感谢反馈", r.getOrDefault("message", "反馈已收到"));
+                        } else {
+                            status.setText("发送失败：" + r.getOrDefault("error", "") + "（也可发邮件到 whc666x@gmail.com）");
+                        }
+                    });
+                }, "liuyao-feedback");
+                t.setDaemon(true);
+                t.start();
+            });
+            btns.add(cancel);
+            btns.add(send);
+            card.add(btns, java.awt.BorderLayout.SOUTH);
+            dialog.setContentPane(card);
+            dialog.getRootPane().setDefaultButton(send);
+            dialog.getRootPane().registerKeyboardAction(e -> dialog.dispose(),
+                    javax.swing.KeyStroke.getKeyStroke("ESCAPE"), javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+            dialog.pack();
+            dialog.setLocationRelativeTo(owner);
+            dialog.setVisible(true);
+        }
+
         /** 复制 AI 提示词（整盘数据 + 输出要求）。 */
         private void copyAiPrompt() {
+            if (!this.loggedIn) {
+                this.msgWarn("需要登录", "登录后可使用 AI 提示词 / AI 数据导出。");
+                return;
+            }
             try {
                 String text = LiuYaoAi.prompt(this.chart, this.analysis, this.question, this.hostName,
                         this.genderText(), this.comment, this.yongPos, this.yongFu);
@@ -3726,6 +4132,10 @@ public class LiuYaoApp {
 
         /** 导出 AI 数据 JSON。 */
         private void exportAiJson() {
+            if (!this.loggedIn) {
+                this.msgWarn("需要登录", "登录后可使用 AI 提示词 / AI 数据导出。");
+                return;
+            }
             JFileChooser chooser = new JFileChooser();
             chooser.setDialogTitle("导出 AI 数据（.json）");
             chooser.setSelectedFile(new File("六爻排盘_" + this.chart.time.format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmm")) + ".json"));
