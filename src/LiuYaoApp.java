@@ -70,7 +70,7 @@ import javax.swing.UIManager;
 
 public class LiuYaoApp {
     /** 版本号：每次修改递增末位（v0.0.N），显示在标题下方。 */
-    public static final String VERSION = "v0.0.33";
+    public static final String VERSION = "v0.0.34";
     static final int DESIGN_W = 1440;
     static final int DESIGN_H = 960;
     static final int[] SAMPLE_CAST = new int[]{6, 7, 7, 7, 7, 7};
@@ -194,6 +194,7 @@ public class LiuYaoApp {
 
             // 启动时校验登录 token（未登录 → 只能仅排盘）
             if (!chartPanel.authToken.isEmpty()) {
+                chartPanel.applyAvatar("");
                 final ChartPanel cp = chartPanel;
                 Thread t = new Thread(() -> {
                     java.util.Map<String, String> r = LiuYaoAuth.me(cp.authToken);
@@ -204,7 +205,12 @@ public class LiuYaoApp {
             } else {
                 chartPanel.loggedIn = false;
                 chartPanel.chartOnly = true;
-                chartPanel.showToast("未登录：当前仅排盘（设置里可登录 / 注册）");
+                boolean prompted = "true".equals(LiuYaoApp.loadSettings().getProperty("authPrompted", "false"));
+                if (!prompted) {
+                    javax.swing.SwingUtilities.invokeLater(() -> chartPanel.showStartupAuth());
+                } else {
+                    chartPanel.showToast("未登录：当前仅排盘（点右上角头像可登录 / 注册）");
+                }
             }
             // 启动时后台检查更新（失败/无网络静默忽略）；可用 -Dliuyao.noupdate=true 关闭
             if (!Boolean.getBoolean("liuyao.noupdate") && chartPanel.autoUpdate && System.getProperty("liuyao.demo") == null) {
@@ -912,6 +918,8 @@ public class LiuYaoApp {
         private String authAccount = LiuYaoApp.loadSettings().getProperty("authAccount", "").trim();
         private String authEmail = "";
         private String authPhone = "";
+        private String authAvatar = "";
+        private java.awt.Image avatarImage = null;
         private boolean loggedIn = !this.authToken.isEmpty();
         private boolean chartOnly = true; // 未登录强制仅排盘；登录校验通过后再按偏好设置
         private int onlineAnimFrame;
@@ -1574,7 +1582,7 @@ public class LiuYaoApp {
                     return new Rectangle(340, 168, 760, 584);
                 }
                 case 5: {
-                    return new Rectangle(440, 90, 560, 680);
+                    return new Rectangle(440, 60, 560, 820);
                 }
                 case 6: {
                     return new Rectangle(300, 56, 840, 848);
@@ -2659,44 +2667,61 @@ public class LiuYaoApp {
         private void drawSettingsOverlay(Graphics2D graphics2D, Rectangle rectangle) {
             this.overlayTitle(graphics2D, rectangle, "设置", "显示与标注");
             int n = rectangle.x + 40;
+            int w = rectangle.width - 80;
             int n2 = rectangle.y + 110;
-            this.overlayToggle(graphics2D, "setFu", n, n2, 220, "显示伏神", this.showFu);
-            this.overlayToggle(graphics2D, "setKong", n + 250, n2, 220, "标注旬空", this.showKong);
-            this.overlayToggle(graphics2D, "setDay", n, n2 + 40, 220, "标注日冲", this.showDayClash);
-            this.overlayToggle(graphics2D, "setPo", n + 250, n2 + 40, 220, "标注月破", this.showPo);
-            this.overlayToggle(graphics2D, "setTomb", n, n2 + 80, 220, "标注入墓", this.showTomb);
-            this.overlayToggle(graphics2D, "setNote", n + 250, n2 + 80, 220, "断卦注解", this.showNotes);
-            this.overlayToggle(graphics2D, "setTombMonth", n, n2 + 120, 220, "月墓成立", this.tombMonthOn);
-            this.overlayToggle(graphics2D, "setAutoUpdate", n, n2 + 160, 220, "启动时自动检查更新", this.autoUpdate);
-            this.overlayToggle(graphics2D, "setShenSha", n + 250, n2 + 160, 220, "显示神煞", this.showShenSha);
-            this.overlayToggle(graphics2D, "setChartOnly", n, n2 + 240, 480, "仅排盘（不填档案 / 不强制姓名问题 / 禁止表格导出）", this.chartOnly);
-            this.overlayToggle(graphics2D, "setDetailMode", n + 250, n2 + 120, 260,
+            this.overlaySwitch(graphics2D, "setFu", n, n2, w, "显示伏神", this.showFu);
+            this.overlaySwitch(graphics2D, "setKong", n, n2 + 36, w, "标注旬空", this.showKong);
+            this.overlaySwitch(graphics2D, "setDay", n, n2 + 72, w, "标注日冲", this.showDayClash);
+            this.overlaySwitch(graphics2D, "setPo", n, n2 + 108, w, "标注月破", this.showPo);
+            this.overlaySwitch(graphics2D, "setTomb", n, n2 + 144, w, "标注入墓", this.showTomb);
+            this.overlaySwitch(graphics2D, "setNote", n, n2 + 180, w, "断卦注解", this.showNotes);
+            this.overlaySwitch(graphics2D, "setTombMonth", n, n2 + 216, w, "月墓成立", this.tombMonthOn);
+            this.overlaySwitch(graphics2D, "setShenSha", n, n2 + 252, w, "显示神煞", this.showShenSha);
+            this.overlaySwitch(graphics2D, "setDetailMode", n, n2 + 288, w,
                     "详解：" + (this.detailMode == 0 ? "飞伏同页" : "飞伏分页"), this.detailMode == 0);
-            this.smallButton(graphics2D, "setUser", n, n2 + 200, 250, 30, "用户：" + LiuYaoApp.loadUserPref());
-            this.smallButton(graphics2D, "aiPrompt", n + 280, n2 + 200, 240, 30, "复制 AI 提示词");
-            int n3 = rectangle.y + 396;
+            this.overlaySwitch(graphics2D, "setAutoUpdate", n, n2 + 324, w, "启动时自动检查更新", this.autoUpdate);
+            this.overlaySwitch(graphics2D, "setChartOnly", n, n2 + 360, w,
+                    "仅排盘（不填档案 / 不强制姓名问题 / 禁止表格导出）", this.chartOnly);
+            this.smallButton(graphics2D, "setUser", n, n2 + 400, 250, 30, "用户：" + LiuYaoApp.loadUserPref());
+            this.smallButton(graphics2D, "aiPrompt", n + 280, n2 + 400, 240, 30, "复制 AI 提示词");
+            boolean hq = "copyQQ".equals(this.hovered);
+            ChartPanel.text(graphics2D, "作者 QQ：3226960965（点击复制）", n, rectangle.y + 550, ChartPanel.body(11.0f), hq ? CINNABAR : MUTED);
+            this.registerOverlay("copyQQ", n - 4, rectangle.y + 534, 340, 24);
+            boolean hm = "copyMail".equals(this.hovered);
+            ChartPanel.text(graphics2D, "邮箱：whc666x@gmail.com（点击复制）", n, rectangle.y + 574, ChartPanel.body(11.0f), hm ? CINNABAR : MUTED);
+            this.registerOverlay("copyMail", n - 4, rectangle.y + 558, 360, 24);
+            int n3 = rectangle.y + 610;
             ChartPanel.text(graphics2D, "日冲：旺为暗动，衰为日破", n, n3, ChartPanel.body(11.0f), FAINT);
             ChartPanel.text(graphics2D, "入墓：日墓 / 月墓", n, n3 + 20, ChartPanel.body(11.0f), FAINT);
             ChartPanel.text(graphics2D, "注解：日月刑冲合害 · 旺衰 · 动变", n, n3 + 40, ChartPanel.body(11.0f), FAINT);
             ChartPanel.text(graphics2D, "点击任一爻行可看逐爻详断", n, n3 + 60, ChartPanel.body(11.0f), FAINT);
-            boolean hq = "copyQQ".equals(this.hovered);
-            ChartPanel.text(graphics2D, "作者 QQ：3226960965（点击复制）", n, rectangle.y + 476, ChartPanel.body(11.0f), hq ? CINNABAR : MUTED);
-            this.registerOverlay("copyQQ", n - 4, rectangle.y + 460, 340, 24);
-            boolean hm = "copyMail".equals(this.hovered);
-            ChartPanel.text(graphics2D, "邮箱：whc666x@gmail.com（点击复制）", n, rectangle.y + 500, ChartPanel.body(11.0f), hm ? CINNABAR : MUTED);
-            this.registerOverlay("copyMail", n - 4, rectangle.y + 484, 360, 24);
-            this.overlayButton(graphics2D, "authButton", rectangle.x + 40, rectangle.y + rectangle.height - 112, 120, 36,
-                    this.loggedIn ? "退出登录" : "登录 / 注册", null, false);
-            this.overlayButton(graphics2D, "feedbackDlg", rectangle.x + 170, rectangle.y + rectangle.height - 112, 120, 36, "Bug & 建议", null, false);
-            ChartPanel.text(graphics2D, this.ellipsis(graphics2D,
-                            this.loggedIn ? ("已登录：" + this.authAccount) : "未登录（仅排盘）", 226.0f, ChartPanel.body(11.0f)),
-                    rectangle.x + 306.0f, rectangle.y + rectangle.height - 88, ChartPanel.body(11.0f),
-                    this.loggedIn ? MUTED : CINNABAR);
-            this.overlayButton(graphics2D, "openChangelog", rectangle.x + 40, rectangle.y + rectangle.height - 64, 132, 40, "更新日志", null, false);
-            this.overlayButton(graphics2D, "checkUpdate", rectangle.x + 184, rectangle.y + rectangle.height - 64, 132, 40, "检查更新", null, false);
+            this.overlayButton(graphics2D, "feedbackDlg", rectangle.x + 40, rectangle.y + rectangle.height - 64, 104, 40, "Bug & 建议", null, false);
+            this.overlayButton(graphics2D, "openChangelog", rectangle.x + 152, rectangle.y + rectangle.height - 64, 104, 40, "更新日志", null, false);
+            this.overlayButton(graphics2D, "checkUpdate", rectangle.x + 264, rectangle.y + rectangle.height - 64, 104, 40, "检查更新", null, false);
             this.overlayButton(graphics2D, "setClose", rectangle.x + rectangle.width - 160, rectangle.y + rectangle.height - 64, 116, 40, "关闭", null, true);
         }
 
+        /** 竖列开关行（左文字 + 右滑动开关）。 */
+        private void overlaySwitch(Graphics2D graphics2D, String id, int x, int y, int w, String label, boolean on) {
+            int h = 32;
+            this.registerOverlay(id, x, y, w, h);
+            boolean hov = id.equals(this.hovered);
+            if (hov) {
+                graphics2D.setColor(new Color(178, 58, 47, 10));
+                graphics2D.fillRoundRect(x, y, w, h, 8, 8);
+            }
+            ChartPanel.text(graphics2D, label, x + 8, y + 21, ChartPanel.body(12.5f), INK);
+            int sw = 46;
+            int sh = 24;
+            int sx = x + w - sw - 6;
+            int sy = y + (h - sh) / 2;
+            graphics2D.setColor(on ? CINNABAR : new Color(214, 205, 190));
+            graphics2D.fillRoundRect(sx, sy, sw, sh, sh, sh);
+            int knob = sh - 4;
+            int kx = on ? sx + sw - knob - 2 : sx + 2;
+            graphics2D.setColor(new Color(255, 253, 248));
+            graphics2D.fillOval(kx, sy + 2, knob, knob);
+        }
         private void overlayToggle(Graphics2D graphics2D, String string, int n, int n2, int n3, String string2, boolean bl) {
             int n4 = 32;
             this.registerOverlay(string, n, n2, n3, n4);
@@ -3350,14 +3375,11 @@ public class LiuYaoApp {
                     this.repaint();
                     return;
                 }
-                case "authButton": {
+                case "avatarMenu": {
                     if (this.loggedIn) {
-                        int r = this.msgAsk("账号", "当前登录：" + this.authAccount, new String[]{"退出登录", "取消"}, 1);
-                        if (r == 0) {
-                            this.doLogout();
-                        }
+                        this.showAccountDialog();
                     } else {
-                        this.showAuthDialog();
+                        this.showAuthDialog(false);
                     }
                     return;
                 }
@@ -3772,6 +3794,274 @@ public class LiuYaoApp {
             }
         }
 
+        /** 头像绘制（裁剪为圆形；无图则用账号首字）。 */
+        private void drawAvatar(Graphics2D g2, int x, int y, int size) {
+            java.awt.Shape old = g2.getClip();
+            g2.setClip(new java.awt.geom.Ellipse2D.Float(x, y, size, size));
+            if (this.avatarImage != null) {
+                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                g2.drawImage(this.avatarImage, x, y, size, size, null);
+            } else {
+                g2.setColor(CINNABAR);
+                g2.fillOval(x, y, size, size);
+                String ch = this.authAccount == null || this.authAccount.isEmpty() ? "?" : this.authAccount.substring(0, 1).toUpperCase();
+                ChartPanel.textCenter(g2, ch, x + size / 2.0f, y + size / 2 + size / 5, ChartPanel.display(size * 0.45f), new Color(255, 246, 236));
+            }
+            g2.setClip(old);
+            g2.setColor(new Color(255, 255, 255, 120));
+            g2.setStroke(new BasicStroke(1.2f));
+            g2.drawOval(x, y, size, size);
+        }
+
+        /** 应用服务器返回的 base64 头像（同时缓存到 records/avatar.png）；空则用本地缓存/默认首字。 */
+        private void applyAvatar(String b64) {
+            this.authAvatar = b64 == null ? "" : b64;
+            try {
+                java.io.File f = new java.io.File(LiuYaoHistory.home(), "avatar.png");
+                if (!this.authAvatar.isEmpty()) {
+                    byte[] bytes = java.util.Base64.getDecoder().decode(this.authAvatar);
+                    java.nio.file.Files.write(f.toPath(), bytes);
+                    java.awt.Image img = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(bytes));
+                    if (img != null) {
+                        this.avatarImage = img.getScaledInstance(128, 128, java.awt.Image.SCALE_SMOOTH);
+                    }
+                } else if (f.isFile()) {
+                    java.awt.Image img = javax.imageio.ImageIO.read(f);
+                    if (img != null) {
+                        this.avatarImage = img.getScaledInstance(128, 128, java.awt.Image.SCALE_SMOOTH);
+                    }
+                }
+            } catch (Exception ignored) { }
+            this.repaint();
+        }
+
+        /** 账号弹窗：用户名、头像（可更换）、修改密码、退出登录。 */
+        private void showAccountDialog() {
+            java.awt.Window owner = javax.swing.SwingUtilities.getWindowAncestor(this);
+            final javax.swing.JDialog dialog = new javax.swing.JDialog(owner, "账号", java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+            dialog.setUndecorated(true);
+            final javax.swing.JPanel card = new javax.swing.JPanel(new java.awt.BorderLayout(0, 12)) {
+                @Override
+                protected void paintComponent(java.awt.Graphics graphics) {
+                    java.awt.Graphics2D g2 = (java.awt.Graphics2D) graphics.create();
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setColor(new Color(251, 247, 238));
+                    g2.fillRoundRect(0, 0, getWidth(), getHeight(), 18, 18);
+                    g2.setColor(BORDER);
+                    g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 18, 18);
+                    g2.dispose();
+                }
+            };
+            card.setOpaque(false);
+            card.setBorder(javax.swing.BorderFactory.createEmptyBorder(20, 26, 18, 26));
+            javax.swing.JLabel titleLabel = new javax.swing.JLabel("账号");
+            titleLabel.setFont(ChartPanel.display(19.0f));
+            titleLabel.setForeground(INK);
+            titleLabel.setBorder(javax.swing.BorderFactory.createCompoundBorder(
+                    javax.swing.BorderFactory.createMatteBorder(0, 4, 0, 0, CINNABAR),
+                    javax.swing.BorderFactory.createEmptyBorder(0, 10, 0, 0)));
+            card.add(titleLabel, java.awt.BorderLayout.NORTH);
+
+            javax.swing.JComponent avatarComp = new javax.swing.JComponent() {
+                @Override
+                public java.awt.Dimension getPreferredSize() {
+                    return new java.awt.Dimension(84, 84);
+                }
+
+                @Override
+                public java.awt.Dimension getMaximumSize() {
+                    return new java.awt.Dimension(84, 84);
+                }
+
+                @Override
+                protected void paintComponent(java.awt.Graphics g) {
+                    ChartPanel.this.drawAvatar((java.awt.Graphics2D) g, 0, 0, 84);
+                }
+            };
+            avatarComp.setAlignmentX(java.awt.Component.CENTER_ALIGNMENT);
+            String showName = this.authAccount == null || this.authAccount.isEmpty() ? this.authEmail : this.authAccount;
+            javax.swing.JLabel accLabel = new javax.swing.JLabel("用户名：" + showName);
+            accLabel.setFont(ChartPanel.body(13.5f));
+            accLabel.setForeground(INK);
+            accLabel.setAlignmentX(java.awt.Component.CENTER_ALIGNMENT);
+            javax.swing.JLabel bindLabel = new javax.swing.JLabel("邮箱：" + (this.authEmail.isEmpty() ? "未绑定" : this.authEmail)
+                    + "　手机：" + (this.authPhone.isEmpty() ? "未绑定" : this.authPhone));
+            bindLabel.setFont(ChartPanel.body(11.0f));
+            bindLabel.setForeground(MUTED);
+            bindLabel.setAlignmentX(java.awt.Component.CENTER_ALIGNMENT);
+            javax.swing.JPanel mid = new javax.swing.JPanel();
+            mid.setOpaque(false);
+            mid.setLayout(new javax.swing.BoxLayout(mid, javax.swing.BoxLayout.Y_AXIS));
+            mid.add(javax.swing.Box.createVerticalStrut(6));
+            mid.add(avatarComp);
+            mid.add(javax.swing.Box.createVerticalStrut(10));
+            mid.add(accLabel);
+            mid.add(javax.swing.Box.createVerticalStrut(4));
+            mid.add(bindLabel);
+            card.add(mid, java.awt.BorderLayout.CENTER);
+
+            javax.swing.JPanel btns = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.CENTER, 8, 0));
+            btns.setOpaque(false);
+            PaperButton avatarBtn = new PaperButton("更换头像", false);
+            PaperButton pwBtn = new PaperButton("修改密码", false);
+            PaperButton logoutBtn = new PaperButton("退出登录", false);
+            PaperButton closeBtn = new PaperButton("关闭", true);
+            avatarBtn.addActionListener(e -> {
+                this.askChangeAvatar();
+                avatarComp.repaint();
+            });
+            pwBtn.addActionListener(e -> this.showChangePasswordDialog());
+            logoutBtn.addActionListener(e -> {
+                dialog.dispose();
+                this.doLogout();
+            });
+            closeBtn.addActionListener(e -> dialog.dispose());
+            btns.add(avatarBtn);
+            btns.add(pwBtn);
+            btns.add(logoutBtn);
+            btns.add(closeBtn);
+            card.add(btns, java.awt.BorderLayout.SOUTH);
+
+            dialog.setContentPane(card);
+            dialog.getRootPane().registerKeyboardAction(e -> dialog.dispose(),
+                    javax.swing.KeyStroke.getKeyStroke("ESCAPE"), javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+            dialog.pack();
+            dialog.setLocationRelativeTo(owner);
+            dialog.setVisible(true);
+        }
+
+        /** 选择图片作为头像并上传到服务器。 */
+        private void askChangeAvatar() {
+            JFileChooser chooser = new JFileChooser();
+            chooser.setDialogTitle("选择头像图片");
+            chooser.setAcceptAllFileFilterUsed(false);
+            chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("图片 (*.png, *.jpg, *.jpeg)", "png", "jpg", "jpeg"));
+            if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+                return;
+            }
+            try {
+                java.awt.Image src = javax.imageio.ImageIO.read(chooser.getSelectedFile());
+                if (src == null) {
+                    this.msgError("头像", "无法读取图片，请换一张 PNG / JPG。");
+                    return;
+                }
+                int size = 128;
+                java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D g2 = out.createGraphics();
+                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                int iw = src.getWidth(null);
+                int ih = src.getHeight(null);
+                int side = Math.min(iw, ih);
+                g2.drawImage(src, 0, 0, size, size, (iw - side) / 2, (ih - side) / 2, (iw + side) / 2, (ih + side) / 2, null);
+                g2.dispose();
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                javax.imageio.ImageIO.write(out, "png", bos);
+                final String b64 = java.util.Base64.getEncoder().encodeToString(bos.toByteArray());
+                Thread t = new Thread(() -> {
+                    java.util.Map<String, String> r = LiuYaoAuth.setAvatar(this.authToken, b64);
+                    javax.swing.SwingUtilities.invokeLater(() -> {
+                        if ("true".equals(r.get("ok"))) {
+                            this.applyAvatar(b64);
+                            this.showToast("头像已更新");
+                        } else {
+                            this.msgError("头像", "上传失败：" + r.getOrDefault("error", ""));
+                        }
+                    });
+                }, "liuyao-avatar");
+                t.setDaemon(true);
+                t.start();
+            } catch (Exception ex) {
+                this.msgError("头像", "处理图片失败：" + ex.getMessage());
+            }
+        }
+
+        /** 修改密码弹窗。 */
+        private void showChangePasswordDialog() {
+            java.awt.Window owner = javax.swing.SwingUtilities.getWindowAncestor(this);
+            final javax.swing.JDialog dialog = new javax.swing.JDialog(owner, "修改密码", java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+            dialog.setUndecorated(true);
+            final javax.swing.JPanel card = new javax.swing.JPanel(new java.awt.BorderLayout(0, 10)) {
+                @Override
+                protected void paintComponent(java.awt.Graphics graphics) {
+                    java.awt.Graphics2D g2 = (java.awt.Graphics2D) graphics.create();
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setColor(new Color(251, 247, 238));
+                    g2.fillRoundRect(0, 0, getWidth(), getHeight(), 18, 18);
+                    g2.setColor(BORDER);
+                    g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 18, 18);
+                    g2.dispose();
+                }
+            };
+            card.setOpaque(false);
+            card.setBorder(javax.swing.BorderFactory.createEmptyBorder(20, 26, 18, 26));
+            javax.swing.JLabel titleLabel = new javax.swing.JLabel("修改密码");
+            titleLabel.setFont(ChartPanel.display(19.0f));
+            titleLabel.setForeground(INK);
+            titleLabel.setBorder(javax.swing.BorderFactory.createCompoundBorder(
+                    javax.swing.BorderFactory.createMatteBorder(0, 4, 0, 0, CINNABAR),
+                    javax.swing.BorderFactory.createEmptyBorder(0, 10, 0, 0)));
+            card.add(titleLabel, java.awt.BorderLayout.NORTH);
+            javax.swing.JPanel form = new javax.swing.JPanel();
+            form.setOpaque(false);
+            form.setLayout(new javax.swing.BoxLayout(form, javax.swing.BoxLayout.Y_AXIS));
+            final javax.swing.JPasswordField oldField = this.dialogPasswordField();
+            final javax.swing.JPasswordField newField = this.dialogPasswordField();
+            final javax.swing.JPasswordField confirmField = this.dialogPasswordField();
+            final javax.swing.JLabel status = new javax.swing.JLabel(" ");
+            status.setFont(ChartPanel.body(11.5f));
+            status.setForeground(CINNABAR);
+            status.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            this.addFormRow(form, "原密码", oldField, 38);
+            this.addFormRow(form, "新密码", newField, 38);
+            this.addFormRow(form, "确认新密码", confirmField, 38);
+            form.add(status);
+            card.add(form, java.awt.BorderLayout.CENTER);
+            javax.swing.JPanel btns = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 10, 0));
+            btns.setOpaque(false);
+            final PaperButton cancel = new PaperButton("取消", false);
+            final PaperButton ok = new PaperButton("确定", true);
+            cancel.addActionListener(e -> dialog.dispose());
+            ok.addActionListener(e -> {
+                String oldPw = new String(oldField.getPassword());
+                String newPw = new String(newField.getPassword());
+                String confirm = new String(confirmField.getPassword());
+                if (newPw.length() < 6) {
+                    status.setText("新密码至少 6 位");
+                    return;
+                }
+                if (!newPw.equals(confirm)) {
+                    status.setText("两次新密码不一致");
+                    return;
+                }
+                ok.setEnabled(false);
+                status.setText("正在修改…");
+                Thread t = new Thread(() -> {
+                    java.util.Map<String, String> r = LiuYaoAuth.changePassword(this.authToken, oldPw, newPw);
+                    javax.swing.SwingUtilities.invokeLater(() -> {
+                        ok.setEnabled(true);
+                        if ("true".equals(r.get("ok"))) {
+                            dialog.dispose();
+                            this.msgInfo("修改密码", "密码已修改，下次请用新密码登录。");
+                        } else {
+                            status.setText(r.getOrDefault("error", "修改失败"));
+                        }
+                    });
+                }, "liuyao-chpass");
+                t.setDaemon(true);
+                t.start();
+            });
+            btns.add(cancel);
+            btns.add(ok);
+            card.add(btns, java.awt.BorderLayout.SOUTH);
+            dialog.setContentPane(card);
+            dialog.getRootPane().setDefaultButton(ok);
+            dialog.getRootPane().registerKeyboardAction(e -> dialog.dispose(),
+                    javax.swing.KeyStroke.getKeyStroke("ESCAPE"), javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+            dialog.pack();
+            dialog.setLocationRelativeTo(owner);
+            dialog.setVisible(true);
+        }
+
         /** 复制文本到剪贴板并提示。 */
         private void copyToClipboard(String text, String toast) {
             try {
@@ -3789,6 +4079,7 @@ public class LiuYaoApp {
                 this.authAccount = r.getOrDefault("account", this.authAccount);
                 this.authEmail = r.getOrDefault("email", "");
                 this.authPhone = r.getOrDefault("phone", "");
+                this.applyAvatar(r.get("avatar"));
                 this.chartOnly = LiuYaoApp.loadChartOnlyPref();
             } else {
                 this.loggedIn = false;
@@ -3800,6 +4091,9 @@ public class LiuYaoApp {
                 LiuYaoApp.storeSettings(p);
                 this.chartOnly = true;
                 this.showToast("登录已失效，当前为仅排盘");
+                if (!"true".equals(LiuYaoApp.loadSettings().getProperty("authPrompted", "false"))) {
+                    javax.swing.SwingUtilities.invokeLater(() -> this.showAuthDialog(true));
+                }
             }
             this.repaint();
         }
@@ -3811,6 +4105,7 @@ public class LiuYaoApp {
             this.authEmail = r.getOrDefault("email", "");
             this.authPhone = r.getOrDefault("phone", "");
             this.loggedIn = true;
+            this.applyAvatar(r.get("avatar"));
             java.util.Properties p = LiuYaoApp.loadSettings();
             p.setProperty("authToken", this.authToken);
             p.setProperty("authAccount", this.authAccount);
@@ -3855,7 +4150,7 @@ public class LiuYaoApp {
         }
 
         /** 登录 / 注册弹窗（邮箱或手机号 + 密码 + 验证码）。 */
-        private void showAuthDialog() {
+        private void showAuthDialog(final boolean firstRun) {
             java.awt.Window owner = javax.swing.SwingUtilities.getWindowAncestor(this);
             final javax.swing.JDialog dialog = new javax.swing.JDialog(owner, "登录 / 注册", java.awt.Dialog.ModalityType.APPLICATION_MODAL);
             dialog.setUndecorated(true);
@@ -3907,7 +4202,7 @@ public class LiuYaoApp {
             status.setFont(ChartPanel.body(11.5f));
             status.setForeground(CINNABAR);
             status.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
-            final PaperButton cancel = new PaperButton("取消", false);
+            final PaperButton cancel = new PaperButton(firstRun ? "跳过（仅排盘）" : "取消", false);
             final PaperButton submit = new PaperButton("登录", true);
             final PaperButton serverBtn = new PaperButton("服务器", false);
             serverBtn.addActionListener(e -> {
@@ -4016,6 +4311,16 @@ public class LiuYaoApp {
             dialog.pack();
             dialog.setLocationRelativeTo(owner);
             dialog.setVisible(true);
+            if (firstRun) {
+                java.util.Properties p = LiuYaoApp.loadSettings();
+                p.setProperty("authPrompted", "true");
+                LiuYaoApp.storeSettings(p);
+            }
+        }
+
+        /** 首次启动时的登录弹窗（之后不再自动弹）。 */
+        private void showStartupAuth() {
+            this.showAuthDialog(true);
         }
 
         /** Bug & 建议反馈弹窗（存后台 + 邮件通知作者）。 */
@@ -5259,11 +5564,36 @@ public class LiuYaoApp {
             graphics2D.setStroke(new BasicStroke(1.0f));
             graphics2D.drawRoundRect(n4 - n6, n5, n6, 36, 9, 9);
             ChartPanel.textCenter(graphics2D, "设 置", (float)(n4 - n6) + (float)n6 / 2.0f, n5 + 24, ChartPanel.body(12.0f), bl ? CINNABAR : INK);
+            // 顶部用户头像 / 登录入口（设置左侧）
+            boolean avHover = "avatarMenu".equals(this.hovered);
+            if (this.loggedIn) {
+                int ax = 1240;
+                int ay = 26;
+                int as = 46;
+                this.register("avatarMenu", ax - 8, ay - 6, as + 16, as + 14);
+                if (avHover) {
+                    graphics2D.setColor(new Color(178, 58, 47, 18));
+                    graphics2D.fillOval(ax - 7, ay - 5, as + 14, as + 14);
+                }
+                this.drawAvatar(graphics2D, ax, ay, as);
+            } else {
+                int bx = 1184;
+                int by = 30;
+                int bw = 104;
+                int bh = 36;
+                this.register("avatarMenu", bx, by, bw, bh);
+                graphics2D.setColor(avHover ? new Color(178, 58, 47, 26) : new Color(255, 252, 245, 130));
+                graphics2D.fillRoundRect(bx, by, bw, bh, 9, 9);
+                graphics2D.setColor(avHover ? new Color(178, 58, 47, 170) : new Color(212, 194, 169));
+                graphics2D.setStroke(new BasicStroke(1.0f));
+                graphics2D.drawRoundRect(bx, by, bw, bh, 9, 9);
+                ChartPanel.textCenter(graphics2D, "登录 / 注册", bx + bw / 2.0f, by + 24, ChartPanel.body(11.5f), avHover ? CINNABAR : INK);
+            }
             // 盘面顶部：占问（可编辑）
             if (this.view == 1) {
                 int n8 = 420;
                 int n9 = 24;
-                int n10 = 848;
+                int n10 = 756;
                 int n11 = 46;
                 this.register("qbar", n8, n9, n10, n11);
                 boolean bl2 = "qbar".equals(this.hovered);
@@ -5280,7 +5610,7 @@ public class LiuYaoApp {
                         ChartPanel.text(graphics2D, "点此输入占问之事（可不填）", n8 + 68, n9 + 30, ChartPanel.body(12.0f), FAINT);
                     }
                 } else if (bl3) {
-                    ChartPanel.text(graphics2D, this.ellipsis(graphics2D, this.question, 740.0f, ChartPanel.body(12.0f)), n8 + 68, n9 + 30, ChartPanel.body(12.0f), INK);
+                    ChartPanel.text(graphics2D, this.ellipsis(graphics2D, this.question, 650.0f, ChartPanel.body(12.0f)), n8 + 68, n9 + 30, ChartPanel.body(12.0f), INK);
                 }
             }
             graphics2D.setColor(new Color(178, 58, 47, 45));
@@ -5463,7 +5793,7 @@ public class LiuYaoApp {
             // 盘面：顶部占问输入框
             if (this.chartQuestionInput != null) {
                 boolean chartVisible = this.view == 1 && !overlayOpen;
-                this.placeEntryField(this.chartQuestionInput, d2, d3, d, 486, 30, 764, 38);
+                this.placeEntryField(this.chartQuestionInput, d2, d3, d, 486, 30, 690, 38);
                 this.chartQuestionInput.setVisible(chartVisible);
                 if (chartVisible) {
                     this.setComponentZOrder(this.chartQuestionInput, 0);
