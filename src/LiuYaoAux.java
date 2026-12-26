@@ -204,6 +204,72 @@ final class LiuYaoAux {
         return "日耗";
     }
 
+    // ---------------------------------------------------------------- 神煞
+
+    /** 以日干、日支取常用神煞，返回该地支所带神煞。 */
+    static List<String> shenSha(int dayStem, int dayBranch, int branch) {
+        List<String> out = new ArrayList<>();
+        int b = mod(branch, 12);
+        int g = sanHeGroup(dayBranch);
+        if (guiRen(dayStem, b)) {
+            out.add("贵人");
+        }
+        if (wenChang(dayStem) == b) {
+            out.add("文昌");
+        }
+        if (yangRen(dayStem) == b) {
+            out.add("羊刃");
+        }
+        if (g >= 0) {
+            int[] yiMa = {2, 5, 8, 11};
+            int[] taoHua = {9, 0, 3, 6};
+            int[] huaGai = {4, 7, 10, 1};
+            int[] jiangXing = {0, 3, 6, 9};
+            int[] jieSha = {5, 8, 11, 2};
+            if (yiMa[g] == b) {
+                out.add("驿马");
+            }
+            if (taoHua[g] == b) {
+                out.add("桃花");
+            }
+            if (huaGai[g] == b) {
+                out.add("华盖");
+            }
+            if (jiangXing[g] == b) {
+                out.add("将星");
+            }
+            if (jieSha[g] == b) {
+                out.add("劫煞");
+            }
+        }
+        return out;
+    }
+
+    private static boolean guiRen(int stem, int branch) {
+        switch (mod(stem, 10)) {
+            case 0, 4, 6:
+                return branch == 1 || branch == 7;
+            case 1, 5:
+                return branch == 0 || branch == 8;
+            case 2, 3:
+                return branch == 11 || branch == 9;
+            case 7:
+                return branch == 6 || branch == 2;
+            default:
+                return branch == 3 || branch == 5;
+        }
+    }
+
+    private static int wenChang(int stem) {
+        int[] t = {5, 6, 8, 9, 8, 9, 11, 0, 2, 3};
+        return t[mod(stem, 10)];
+    }
+
+    private static int yangRen(int stem) {
+        int[] t = {3, 2, 6, 5, 6, 5, 9, 8, 0, 11};
+        return t[mod(stem, 10)];
+    }
+
     // ---------------------------------------------------------------- 变爻关系
 
     /** 进神对：寅卯、巳午、申酉、亥子、辰未、未戌、戌丑、丑辰。 */
@@ -245,6 +311,7 @@ final class LiuYaoAux {
         String relTag = "";
         final List<Note> line = new ArrayList<>();      // 行内一行注解（已按优先级排序）
         final List<String> detail = new ArrayList<>();  // 详解弹层用（较长）
+        final List<String> shenSha = new ArrayList<>(); // 本爻神煞（只在详解里展示）
 
         void add(String text, int kind) {
             line.add(new Note(text, kind));
@@ -438,6 +505,7 @@ final class LiuYaoAux {
 
                 }
                 String dayAct = dayAction(dayElem, elem);
+                n.shenSha.addAll(shenSha(dayStem, dayBranch, branch));
                 // 本爻旺相且与日辰六合时，不提示日克
                 if ("日克".equals(dayAct) && (n.wangShuai.equals("旺") || n.wangShuai.equals("相"))
                         && liuHe(dayBranch, branch)) {
