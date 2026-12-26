@@ -179,6 +179,10 @@ public class LiuYaoServer {
                 res = logout(req);
             } else if ("/api/bind".equals(path)) {
                 res = bind(req);
+            } else if ("/api/change-password".equals(path)) {
+                res = changePassword(req);
+            } else if ("/api/set-avatar".equals(path)) {
+                res = setAvatar(req);
             } else if ("/api/feedback".equals(path)) {
                 res = feedback(req);
             } else if ("/api/admin/stats".equals(path)) {
@@ -274,7 +278,7 @@ public class LiuYaoServer {
         String id = UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         String email = account.contains("@") ? account : "";
         String phone = account.contains("@") ? "" : account;
-        users.add(new String[]{id, account, email, phone, salt, hash, String.valueOf(System.currentTimeMillis()), "1"});
+        users.add(new String[]{id, account, email, phone, salt, hash, String.valueOf(System.currentTimeMillis()), "1", ""});
         codes.removeIf(c -> c.length > 0 && c[0].equals(account));
         writeTsv("users.tsv", users);
         writeTsv("codes.tsv", codes);
@@ -318,6 +322,68 @@ public class LiuYaoServer {
         res.put("account", u[1]);
         res.put("email", u[2]);
         res.put("phone", u[3]);
+        res.put("avatar", u.length > 8 ? u[8] : "");
+        return res;
+    }
+
+    static synchronized Map<String, String> changePassword(Map<String, String> req) {
+        Map<String, String> res = new LinkedHashMap<>();
+        String userId = userIdByToken(trim(req.get("token")));
+        if (userId == null) {
+            return err(res, "未登录或登录已过期");
+        }
+        String oldPw = trim(req.get("oldPassword"));
+        String newPw = trim(req.get("newPassword"));
+        if (newPw.length() < 6) {
+            return err(res, "新密码至少 6 位");
+        }
+        String[] u = userById(userId);
+        if (u == null) {
+            return err(res, "用户不存在");
+        }
+        if (!pbkdf2(oldPw, u[4]).equals(u[5])) {
+            return err(res, "原密码不正确");
+        }
+        String salt = randomHex(16);
+        u[4] = salt;
+        u[5] = pbkdf2(newPw, salt);
+        writeTsv("users.tsv", users);
+        res.put("ok", "true");
+        res.put("message", "密码已修改");
+        return res;
+    }
+
+    static synchronized Map<String, String> setAvatar(Map<String, String> req) {
+        Map<String, String> res = new LinkedHashMap<>();
+        String userId = userIdByToken(trim(req.get("token")));
+        if (userId == null) {
+            return err(res, "未登录或登录已过期");
+        }
+        String avatar = trim(req.get("avatar"));
+        if (avatar.length() > 300000) {
+            return err(res, "头像图片太大（请小于 200KB）");
+        }
+        if (!avatar.isEmpty() && !avatar.matches("^[A-Za-z0-9+/=]+$")) {
+            return err(res, "头像数据格式不正确（应为 base64）");
+        }
+        String[] u = userById(userId);
+        if (u == null) {
+            return err(res, "用户不存在");
+        }
+        if (u.length < 9) {
+            String[] nu = java.util.Arrays.copyOf(u, 9);
+            for (int i = 0; i < users.size(); i++) {
+                if (users.get(i) == u) {
+                    users.set(i, nu);
+                    u = nu;
+                    break;
+                }
+            }
+        }
+        u[8] = avatar;
+        writeTsv("users.tsv", users);
+        res.put("ok", "true");
+        res.put("message", "头像已更新");
         return res;
     }
 
@@ -526,6 +592,8 @@ public class LiuYaoServer {
         res.put("account", account);
         res.put("email", email == null ? "" : email);
         res.put("phone", phone == null ? "" : phone);
+        String[] u = userById(id);
+        res.put("avatar", u != null && u.length > 8 ? u[8] : "");
         return res;
     }
 
