@@ -57,10 +57,12 @@ if (-not $NoBuild) {
 # 3) 刷新仓库暂存目录
 $repo = Join-Path (Split-Path -Parent $root) "liuyao-repo"
 if (-not (Test-Path (Join-Path $repo "README.md"))) { throw "缺少仓库暂存目录: $repo" }
-foreach ($d in @("src", "tools", "docs", "android")) {
+foreach ($d in @("src", "tools", "docs", "android", "server")) {
     Remove-Item -Recurse -Force (Join-Path $repo $d) -ErrorAction SilentlyContinue
     Copy-Item (Join-Path $root $d) (Join-Path $repo $d) -Recurse -Force
 }
+# 排除服务端数据与编译产物
+Remove-Item -Recurse -Force (Join-Path $repo "server\classes"), (Join-Path $repo "server\liuyao-server-data"), (Join-Path $repo "server\liuyao-server.jar") -ErrorAction SilentlyContinue
 Remove-Item -Recurse -Force (Join-Path $repo "build") -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path (Join-Path $repo "build\coins-default"), (Join-Path $repo "build\icon") | Out-Null
 Copy-Item (Join-Path $root "build\coins-default\*") (Join-Path $repo "build\coins-default") -Force
