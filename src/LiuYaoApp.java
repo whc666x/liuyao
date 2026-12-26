@@ -174,6 +174,7 @@ public class LiuYaoApp {
             jFrame.setMinimumSize(new Dimension(1124, 750));
             jFrame.setLocationRelativeTo(null);
             if (Boolean.getBoolean("liuyao.ontop")) { jFrame.setAlwaysOnTop(true); }
+            chartPanel.ensureLocalServer();
             jFrame.setVisible(true);
             try {
 
@@ -2279,6 +2280,7 @@ public class LiuYaoApp {
             final javax.swing.JDialog dialog = new javax.swing.JDialog(owner, "发现新版本",
                     java.awt.Dialog.ModalityType.APPLICATION_MODAL);
             dialog.setUndecorated(true);
+            dialog.setBackground(new java.awt.Color(0, 0, 0, 0));
             final Color paper = new Color(251, 247, 238);
             final Color cardBg = new Color(255, 253, 248);
 
@@ -2682,8 +2684,7 @@ public class LiuYaoApp {
             this.overlaySwitch(graphics2D, "setAutoUpdate", n, n2 + 324, w, "启动时自动检查更新", this.autoUpdate);
             this.overlaySwitch(graphics2D, "setChartOnly", n, n2 + 360, w,
                     "仅排盘（不填档案 / 不强制姓名问题 / 禁止表格导出）", this.chartOnly);
-            this.smallButton(graphics2D, "setUser", n, n2 + 400, 250, 30, "用户：" + LiuYaoApp.loadUserPref());
-            this.smallButton(graphics2D, "aiPrompt", n + 280, n2 + 400, 240, 30, "复制 AI 提示词");
+            this.smallButton(graphics2D, "openAppDir", n, n2 + 400, w, 32, "打开应用位置");
             boolean hq = "copyQQ".equals(this.hovered);
             ChartPanel.text(graphics2D, "作者 QQ：3226960965（点击复制）", n, rectangle.y + 550, ChartPanel.body(11.0f), hq ? CINNABAR : MUTED);
             this.registerOverlay("copyQQ", n - 4, rectangle.y + 534, 340, 24);
@@ -3089,6 +3090,7 @@ public class LiuYaoApp {
             final javax.swing.JDialog dialog = new javax.swing.JDialog(owner, title,
                     java.awt.Dialog.ModalityType.APPLICATION_MODAL);
             dialog.setUndecorated(true);
+            dialog.setBackground(new java.awt.Color(0, 0, 0, 0));
             final Color paper = new Color(255, 253, 248);
             javax.swing.JPanel card = new javax.swing.JPanel(new java.awt.BorderLayout(0, 12)) {
                 @Override
@@ -3393,6 +3395,16 @@ public class LiuYaoApp {
                 }
                 case "copyMail": {
                     this.copyToClipboard("whc666x@gmail.com", "已复制邮箱：whc666x@gmail.com");
+                    return;
+                }
+                case "openAppDir": {
+                    try {
+                        java.awt.Desktop.getDesktop().open(this.appDir());
+                    } catch (Exception ex) {
+                        try {
+                            new ProcessBuilder("explorer.exe", this.appDir().getAbsolutePath()).start();
+                        } catch (Exception ignored) { }
+                    }
                     return;
                 }
                 case "setDetailMode": {
@@ -3794,6 +3806,61 @@ public class LiuYaoApp {
             }
         }
 
+        /** 应用所在目录（解压/安装目录，含 exe、app、runtime、server）。 */
+        private java.io.File appDir() {
+            String ap = System.getProperty("jpackage.app-path", "");
+            if (!ap.isEmpty()) {
+                java.io.File f = new java.io.File(ap).getAbsoluteFile();
+                if (f.getParentFile() != null) {
+                    return f.getParentFile();
+                }
+            }
+            String override = System.getProperty("liuyao.appdir", "");
+            if (!override.isEmpty()) {
+                return new java.io.File(override).getAbsoluteFile();
+            }
+            return new java.io.File(System.getProperty("user.dir", ".")).getAbsoluteFile();
+        }
+
+        /** 本地后端：服务器地址是本机且应用目录带 server/ 时，未运行则自动启动（供本地管理后台使用）。 */
+        private void ensureLocalServer() {
+            String url = LiuYaoAuth.serverUrl();
+            boolean local = url.startsWith("http://127.0.0.1") || url.startsWith("http://localhost");
+            if (!local) {
+                return;
+            }
+            try {
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url + "/").openConnection();
+                c.setConnectTimeout(700);
+                c.setReadTimeout(700);
+                c.getResponseCode();
+                c.disconnect();
+                return;
+            } catch (Exception notRunning) {
+                // 未运行 → 尝试用应用自带 server 启动
+            }
+            java.io.File base = this.appDir();
+            java.io.File dir = new java.io.File(base, "server");
+            java.io.File jar = new java.io.File(dir, "liuyao-server.jar");
+            if (!jar.isFile()) {
+                return;
+            }
+            String java = new java.io.File(base, "runtime\\bin\\javaw.exe").getAbsolutePath();
+            if (!new java.io.File(java).isFile()) {
+                java = new java.io.File(base, "runtime\\bin\\java.exe").getAbsolutePath();
+            }
+            if (!new java.io.File(java).isFile()) {
+                java = "java";
+            }
+            try {
+                ProcessBuilder pb = new ProcessBuilder(java, "-Dfile.encoding=UTF-8", "-jar", jar.getAbsolutePath());
+                pb.directory(dir);
+                pb.redirectErrorStream(true);
+                pb.redirectOutput(new java.io.File(dir, "server.log"));
+                pb.start();
+            } catch (Exception ignored) { }
+        }
+
         /** 头像绘制（裁剪为圆形；无图则用账号首字）。 */
         private void drawAvatar(Graphics2D g2, int x, int y, int size) {
             java.awt.Shape old = g2.getClip();
@@ -3840,6 +3907,7 @@ public class LiuYaoApp {
             java.awt.Window owner = javax.swing.SwingUtilities.getWindowAncestor(this);
             final javax.swing.JDialog dialog = new javax.swing.JDialog(owner, "账号", java.awt.Dialog.ModalityType.APPLICATION_MODAL);
             dialog.setUndecorated(true);
+            dialog.setBackground(new java.awt.Color(0, 0, 0, 0));
             final javax.swing.JPanel card = new javax.swing.JPanel(new java.awt.BorderLayout(0, 12)) {
                 @Override
                 protected void paintComponent(java.awt.Graphics graphics) {
@@ -3980,6 +4048,7 @@ public class LiuYaoApp {
             java.awt.Window owner = javax.swing.SwingUtilities.getWindowAncestor(this);
             final javax.swing.JDialog dialog = new javax.swing.JDialog(owner, "修改密码", java.awt.Dialog.ModalityType.APPLICATION_MODAL);
             dialog.setUndecorated(true);
+            dialog.setBackground(new java.awt.Color(0, 0, 0, 0));
             final javax.swing.JPanel card = new javax.swing.JPanel(new java.awt.BorderLayout(0, 10)) {
                 @Override
                 protected void paintComponent(java.awt.Graphics graphics) {
@@ -4154,6 +4223,7 @@ public class LiuYaoApp {
             java.awt.Window owner = javax.swing.SwingUtilities.getWindowAncestor(this);
             final javax.swing.JDialog dialog = new javax.swing.JDialog(owner, "登录 / 注册", java.awt.Dialog.ModalityType.APPLICATION_MODAL);
             dialog.setUndecorated(true);
+            dialog.setBackground(new java.awt.Color(0, 0, 0, 0));
             final javax.swing.JPanel card = new javax.swing.JPanel(new java.awt.BorderLayout(0, 10)) {
                 @Override
                 protected void paintComponent(java.awt.Graphics graphics) {
@@ -4328,6 +4398,7 @@ public class LiuYaoApp {
             java.awt.Window owner = javax.swing.SwingUtilities.getWindowAncestor(this);
             final javax.swing.JDialog dialog = new javax.swing.JDialog(owner, "Bug & 建议", java.awt.Dialog.ModalityType.APPLICATION_MODAL);
             dialog.setUndecorated(true);
+            dialog.setBackground(new java.awt.Color(0, 0, 0, 0));
             final javax.swing.JPanel card = new javax.swing.JPanel(new java.awt.BorderLayout(0, 10)) {
                 @Override
                 protected void paintComponent(java.awt.Graphics graphics) {
@@ -4510,6 +4581,7 @@ public class LiuYaoApp {
             final javax.swing.JDialog dialog = new javax.swing.JDialog(owner, title,
                     java.awt.Dialog.ModalityType.APPLICATION_MODAL);
             dialog.setUndecorated(true);
+            dialog.setBackground(new java.awt.Color(0, 0, 0, 0));
             final javax.swing.JPanel card = new javax.swing.JPanel(new java.awt.BorderLayout(0, 12)) {
                 @Override
                 protected void paintComponent(java.awt.Graphics graphics) {
@@ -4672,6 +4744,7 @@ public class LiuYaoApp {
             java.time.LocalDateTime t0 = (initial == null ? java.time.LocalDateTime.now() : initial).withSecond(0).withNano(0);
             final javax.swing.JDialog dialog = new javax.swing.JDialog(owner, "选择起卦时间", java.awt.Dialog.ModalityType.APPLICATION_MODAL);
             dialog.setUndecorated(true);
+            dialog.setBackground(new java.awt.Color(0, 0, 0, 0));
             final javax.swing.JPanel card = new javax.swing.JPanel(new java.awt.BorderLayout(0, 14)) {
                 @Override
                 protected void paintComponent(java.awt.Graphics graphics) {
@@ -4816,6 +4889,7 @@ public class LiuYaoApp {
             java.awt.Window owner = javax.swing.SwingUtilities.getWindowAncestor(this);
             final javax.swing.JDialog dialog = new javax.swing.JDialog(owner, "档案信息", java.awt.Dialog.ModalityType.APPLICATION_MODAL);
             dialog.setUndecorated(true);
+            dialog.setBackground(new java.awt.Color(0, 0, 0, 0));
             final javax.swing.JPanel card = new javax.swing.JPanel(new java.awt.BorderLayout(0, 12)) {
                 @Override
                 protected void paintComponent(java.awt.Graphics graphics) {
@@ -4938,6 +5012,7 @@ public class LiuYaoApp {
             final javax.swing.JDialog dialog = new javax.swing.JDialog(owner, this.chartOnly ? "修改信息" : "修改卦主信息",
                     java.awt.Dialog.ModalityType.APPLICATION_MODAL);
             dialog.setUndecorated(true);
+            dialog.setBackground(new java.awt.Color(0, 0, 0, 0));
             final javax.swing.JPanel card = new javax.swing.JPanel(new java.awt.BorderLayout(0, 12)) {
                 @Override
                 protected void paintComponent(java.awt.Graphics graphics) {
