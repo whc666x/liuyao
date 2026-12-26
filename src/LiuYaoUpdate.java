@@ -34,6 +34,7 @@ public final class LiuYaoUpdate {
             public String name = "";
             public String url = "";
             public long size = 0;
+            public String digest = "";
         }
     }
 
@@ -84,6 +85,8 @@ public final class LiuYaoUpdate {
                     Release.Asset asset = new Release.Asset();
                     asset.name = nm;
                     asset.url = u;
+                    String dg = first(chunk, "\"digest\"\\s*:\\s*\"([^\"]*)\"");
+                    asset.digest = dg;
                     String sz = first(chunk, "\"size\"\\s*:\\s*(\\d+)");
                     try {
                         asset.size = sz.isEmpty() ? 0 : Long.parseLong(sz);
@@ -165,6 +168,41 @@ public final class LiuYaoUpdate {
      * 下载附件到 dir 下（文件名用 URL 末段解码）；返回文件。
      * 注意：GitHub 的附件名只能含 ASCII，所以发布时用 LiuYao-<版本>-installer.exe 这类名字。
      */
+    /** 下载并可选校验 SHA-256（expectedDigest 形如 "sha256:xxxx"；为空则跳过校验）。 */
+    public static java.io.File download(String url, java.io.File dir, String fallbackName, Progress progress,
+                                        String expectedDigest) throws IOException {
+        java.io.File out = download(url, dir, fallbackName, progress);
+        if (expectedDigest != null && !expectedDigest.trim().isEmpty()) {
+            String want = expectedDigest.trim().toLowerCase(java.util.Locale.ROOT);
+            if (want.startsWith("sha256:")) {
+                want = want.substring(7);
+            }
+            String got;
+            try {
+                java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+                try (java.io.InputStream in = java.nio.file.Files.newInputStream(out.toPath())) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        md.update(buf, 0, n);
+                    }
+                }
+                StringBuilder hex = new StringBuilder();
+                for (byte b : md.digest()) {
+                    hex.append(String.format("%02x", b));
+                }
+                got = hex.toString();
+            } catch (Exception ex) {
+                throw new IOException("校验安装包失败：" + ex.getMessage());
+            }
+            if (!got.equalsIgnoreCase(want)) {
+                out.delete();
+                throw new IOException("安装包校验失败（SHA-256 不匹配），已删除下载文件");
+            }
+        }
+        return out;
+    }
+
     public static java.io.File download(String url, java.io.File dir, String fallbackName, Progress progress) throws IOException {
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         conn.setConnectTimeout(20000);
