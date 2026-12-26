@@ -70,7 +70,7 @@ import javax.swing.UIManager;
 
 public class LiuYaoApp {
     /** 版本号：每次修改递增末位（v0.0.N），显示在标题下方。 */
-    public static final String VERSION = "v0.0.30";
+    public static final String VERSION = "v0.0.31";
     static final int DESIGN_W = 1440;
     static final int DESIGN_H = 960;
     static final int[] SAMPLE_CAST = new int[]{6, 7, 7, 7, 7, 7};
@@ -871,6 +871,17 @@ public class LiuYaoApp {
         private int pendingYongPos = 0;  // 编码起卦带入的用神位，进入盘面时生效
         private boolean autoUpdate = LiuYaoApp.loadAutoUpdatePref();
         private boolean onlineShaking;
+        // 档案信息（简道云 表格2 必填项 / 表格1 完整列）
+        private static final String[] CATEGORIES = new String[]{"学习", "工作", "爱情", "买卖", "职位", "求财",
+                "天气", "关系", "运势", "疾病", "失物", "旅行", "官司", "子女", "大限", "其他"};
+        private boolean daiZhan = false;
+        private String guaShi = "";
+        private String category = "";
+        private String fee = "";
+        private String contact = "";
+        private String extra = "";
+        private String verified = "未知";
+        private boolean archiveReady = false;
         private int onlineAnimFrame;
         private javax.swing.Timer onlineTimer;
         private int[] coinFaces = new int[]{0, 0, 0};
@@ -1348,6 +1359,7 @@ public class LiuYaoApp {
                         this.codeInput.setText("");
                     }
                     this.male = true;
+                    this.archiveReady = false;
                     this.layoutEntryInputs();
                     this.repaint();
                     break;
@@ -1358,6 +1370,10 @@ public class LiuYaoApp {
                 }
                 case "export": {
                     this.openOverlay(2);
+                    break;
+                }
+                case "editChart": {
+                    this.editChartInfo();
                     break;
                 }
                 case "history": {
@@ -1454,7 +1470,16 @@ public class LiuYaoApp {
             this.chart = chart;
             this.analysis = new LiuYaoAux.Analysis(chart, this.yongPos, this.yongFu);
             if (record) {
-                this.history = LiuYaoHistory.record(chart, this.history, this.question, this.hostName, this.genderText(), this.yongPos, this.comment);
+                LiuYaoHistory.Entry archive = new LiuYaoHistory.Entry();
+                archive.daiZhan = this.daiZhan;
+                archive.guaShi = this.guaShi == null ? "" : this.guaShi;
+                archive.category = this.category == null ? "" : this.category;
+                archive.fee = this.fee == null ? "" : this.fee;
+                archive.contact = this.contact == null ? "" : this.contact;
+                archive.extra = this.extra == null ? "" : this.extra;
+                archive.verified = this.verified == null || this.verified.isEmpty() ? "未知" : this.verified;
+                this.history = LiuYaoHistory.recordArchive(chart, this.history, this.question, this.hostName,
+                        this.genderText(), this.yongPos, this.comment, archive);
             }
             this.repaint();
         }
@@ -1928,14 +1953,18 @@ public class LiuYaoApp {
 
         private void importRecords() {
             JFileChooser chooser = new JFileChooser();
-            chooser.setDialogTitle("导入记录（.txt / .md / .html）");
+            chooser.setDialogTitle("导入记录（.xlsx / .txt / .md / .html）");
             chooser.setAcceptAllFileFilterUsed(false);
             chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter(
-                    "六爻记录文件 (*.txt, *.md, *.html)", "txt", "md", "html", "htm"));
+                    "六爻记录文件 (*.xlsx, *.txt, *.md, *.html)", "xlsx", "txt", "md", "html", "htm"));
             if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
                 return;
             }
             java.io.File file = chooser.getSelectedFile();
+            if (file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".xlsx")) {
+                this.importXlsx(file);
+                return;
+            }
             try {
                 String text = new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
                 java.util.List<String> errors = new java.util.ArrayList<>();
@@ -1985,6 +2014,146 @@ public class LiuYaoApp {
             } catch (Exception ex) {
                 this.msgError("导入失败", "导入失败：" + ex.getMessage());
             }
+        }
+
+        /** 导入简道云 / 本应用导出的 xlsx（表格1 列），自动合并 姓+名。 */
+        private void importXlsx(java.io.File file) {
+            try {
+                java.util.List<LiuYaoHistory.Entry> imported = LiuYaoSheets.readEntries(file);
+                if (imported.isEmpty()) {
+                    this.msgWarn("导入失败", "xlsx 里没有可导入的记录（需要第一行为表头，含 占卜时间 等列）。");
+                    return;
+                }
+                if (this.history == null) {
+                    this.history = LiuYaoHistory.load();
+                }
+                int added = 0;
+                int updated = 0;
+                for (LiuYaoHistory.Entry e : imported) {
+                    LiuYaoHistory.Entry found = null;
+                    for (LiuYaoHistory.Entry old : this.history) {
+                        if (e.dataId != null && !e.dataId.isEmpty() && e.dataId.equals(old.dataId)) {
+                            found = old;
+                            break;
+                        }
+                        if (e.millis == old.millis && java.util.Arrays.equals(e.values, old.values)
+                                && (e.question == null ? "" : e.question).equals(old.question == null ? "" : old.question)) {
+                            found = old;
+                            break;
+                        }
+                    }
+                    if (found != null) {
+                        copyEntry(e, found);
+                        updated++;
+                    } else {
+                        this.history.add(e);
+                        added++;
+                    }
+                }
+                this.history.sort((a, b) -> Long.compare(b.millis, a.millis));
+                LiuYaoHistory.save(this.history);
+                if (imported.size() == 1 && imported.get(0).values != null) {
+                    this.loadHistoryEntry(imported.get(0));
+                    this.closeOverlay();
+                    this.showToast("已导入并打开");
+                } else {
+                    this.showToast("已导入 " + added + " 条，更新 " + updated + " 条");
+                    this.historyOffset = 0;
+                    this.repaint();
+                }
+            } catch (Exception ex) {
+                this.msgError("导入失败", "导入失败：" + ex.getMessage());
+            }
+        }
+
+        private static void copyEntry(LiuYaoHistory.Entry from, LiuYaoHistory.Entry to) {
+            to.millis = from.millis;
+            to.datetime = from.datetime;
+            to.values = from.values;
+            to.gua = from.gua;
+            to.bian = from.bian;
+            to.moving = from.moving;
+            to.question = from.question;
+            to.name = from.name;
+            to.gender = from.gender;
+            to.comment = from.comment;
+            to.code = from.code;
+            to.daiZhan = from.daiZhan;
+            to.guaShi = from.guaShi;
+            to.category = from.category;
+            to.fee = from.fee;
+            to.contact = from.contact;
+            to.extra = from.extra;
+            to.verified = from.verified;
+            to.dataId = from.dataId;
+            to.serial = from.serial;
+        }
+
+        /** 导出 「问卜记录档案总表」xlsx（表格1 的 18 列，可直接上传简道云）。 */
+        private void exportSheet() {
+            java.util.List<LiuYaoHistory.Entry> list = this.history == null ? LiuYaoHistory.load() : this.history;
+            if (list == null || list.isEmpty()) {
+                this.msgWarn("导出表格", "历史记录为空，没有可导出的记录。");
+                return;
+            }
+            JFileChooser chooser = new JFileChooser();
+            chooser.setDialogTitle("导出简道云表格（.xlsx）");
+            chooser.setSelectedFile(new java.io.File("问卜记录档案总表_"
+                    + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss")) + ".xlsx"));
+            if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
+                return;
+            }
+            java.io.File file = chooser.getSelectedFile();
+            if (!file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".xlsx")) {
+                file = new java.io.File(file.getParentFile(), file.getName() + ".xlsx");
+            }
+            try {
+                LiuYaoSheets.write(file, list);
+                this.msgInfo("导出成功", "已导出 " + list.size() + " 条：\\n" + file.getAbsolutePath()
+                        + "\\n列顺序与「问卜记录档案总表」一致（保密级别统一公开，更新时间自动填当前时间）。");
+            } catch (Exception ex) {
+                this.msgError("导出失败", "导出失败：" + ex.getMessage());
+            }
+        }
+
+        /** 把一条历史记录载入盘面。 */
+        private void loadHistoryEntry(LiuYaoHistory.Entry entry) {
+            if (entry == null) {
+                return;
+            }
+            if (entry.values == null || entry.values.length != 6) {
+                this.msgWarn("载入失败", "该记录缺少六爻数据（卦象未知），无法重新排盘。");
+                return;
+            }
+            this.yongPos = LiuYaoCore.yongPosOfCode(entry.yong == null ? "" : entry.yong);
+            if (this.yongPos == 0 && entry.code != null && entry.code.length() > 4) {
+                this.yongPos = LiuYaoCore.yongPosOfCode(entry.code.substring(4));
+            }
+            this.question = entry.question == null ? "" : entry.question;
+            this.hostName = entry.name == null ? "" : entry.name;
+            this.male = !"\u5973".equals(entry.gender);
+            this.hostGender = entry.gender == null ? "" : entry.gender;
+            this.comment = entry.comment == null ? "" : entry.comment;
+            this.commentSaved = this.comment;
+            this.commentDirty = false;
+            if (this.commentArea != null) {
+                this.commentArea.setText(this.comment);
+            }
+            this.daiZhan = entry.daiZhan;
+            this.guaShi = entry.guaShi == null ? "" : entry.guaShi;
+            this.category = entry.category == null ? "" : entry.category;
+            this.fee = entry.fee == null ? "" : entry.fee;
+            this.contact = entry.contact == null ? "" : entry.contact;
+            this.extra = entry.extra == null ? "" : entry.extra;
+            this.verified = entry.verified == null || entry.verified.isEmpty() ? "未知" : entry.verified;
+            this.archiveReady = true;
+            this.view = 1;
+            this.setChart(LiuYaoCore.chart(entry.time(), entry.values), false);
+            this.sample = false;
+            if (this.chartQuestionInput != null) {
+                this.chartQuestionInput.setText(this.question);
+            }
+            this.layoutEntryInputs();
         }
 
         private void exportCodes() {
@@ -2404,7 +2573,7 @@ public class LiuYaoApp {
                 if (n6 < list.size()) {
                     LiuYaoHistory.Entry entry = list.get(n6);
                     String string = "his" + i;
-                    this.registerOverlay(string, n, n7, n3, n4 - 4);
+                    this.registerOverlay(string, n, n7, n3 - 58, n4 - 4);
                     if (string.equals(this.hovered)) {
                         graphics2D.setColor(new Color(243, 231, 213));
                         graphics2D.fillRoundRect(n, n7, n3, n4 - 4, 9, 9);
@@ -2413,12 +2582,24 @@ public class LiuYaoApp {
                         graphics2D.fillRoundRect(n, n7, n3, n4 - 4, 9, 9);
                     }
                     ChartPanel.text(graphics2D, entry.datetime, n + 16.0f, n7 + 26.0f, ChartPanel.body(11.0f), MUTED);
-                    ChartPanel.text(graphics2D, entry.recordName(), n + 142.0f, n7 + 26.0f, ChartPanel.bodyBold(13.0f), INK);
+                    ChartPanel.text(graphics2D, this.ellipsis(graphics2D, entry.recordName(), 176.0f, ChartPanel.bodyBold(13.0f)), n + 142.0f, n7 + 26.0f, ChartPanel.bodyBold(13.0f), INK);
                     ChartPanel.text(graphics2D, entry.gua, n + 330.0f, n7 + 26.0f, ChartPanel.body(12.0f), MUTED);
                     if (entry.bian != null && !entry.bian.isEmpty()) {
                         ChartPanel.text(graphics2D, "→ " + entry.bian, n + 268.0f, n7 + 26.0f, ChartPanel.body(12.0f), MUTED);
                     }
                     ChartPanel.text(graphics2D, "动：" + (entry.moving == null || entry.moving.isEmpty() ? "无" : entry.moving), n + 470.0f, n7 + 26.0f, ChartPanel.body(10.0f), entry.moving != null && !entry.moving.isEmpty() && !"无".equals(entry.moving) ? CINNABAR : FAINT);
+                    // 每行右侧「修改」按钮（图一红框位置）
+                    int editX = n + n3 - 52;
+                    int editY = n7 + 6;
+                    String editId = "hisEditBtn" + i;
+                    this.registerOverlay(editId, editX, editY, 48, 28);
+                    boolean editHot = editId.equals(this.hovered);
+                    graphics2D.setColor(editHot ? new Color(243, 231, 213) : new Color(255, 252, 245, 170));
+                    graphics2D.fillRoundRect(editX, editY, 48, 28, 8, 8);
+                    graphics2D.setColor(new Color(212, 194, 169));
+                    graphics2D.setStroke(new BasicStroke(1.0f));
+                    graphics2D.drawRoundRect(editX, editY, 48, 28, 8, 8);
+                    ChartPanel.textCenter(graphics2D, "修改", editX + 24, editY + 19, ChartPanel.body(11.0f), editHot ? CINNABAR : MUTED);
                 }
             }
             if (list.isEmpty()) {
@@ -2430,12 +2611,10 @@ public class LiuYaoApp {
             graphics2D.fillRect(rectangle.x + 36, rectangle.y + 512, rectangle.width - 72, 1);
             String string = list.isEmpty() ? "" : "第 " + (this.historyOffset + 1) + "–" + Math.min(list.size(), this.historyOffset + n5) + " 条 / 共 " + list.size();
             ChartPanel.text(graphics2D, string, rectangle.x + 40.0f, rectangle.y + 540.0f, ChartPanel.body(11.0f), FAINT);
-            this.overlayButton(graphics2D, "hisAll", rectangle.x + 36, rectangle.y + 546, 96, 38, "导出MD", null, false);
-            this.overlayButton(graphics2D, "impFile", rectangle.x + 140, rectangle.y + 546, 84, 38, "导入", null, false);
-            this.overlayButton(graphics2D, "expCodes", rectangle.x + 232, rectangle.y + 546, 110, 38, "导出编码", null, false);
-            this.overlayButton(graphics2D, "hisClear", rectangle.x + 350, rectangle.y + 546, 70, 38, "清空", null, false);
-            this.overlayButton(graphics2D, "hisEdit", rectangle.x + 430, rectangle.y + 546, 70, 38, "修改", null, false);
-            this.overlayButton(graphics2D, "expTraining", rectangle.x + 508, rectangle.y + 546, 92, 38, "训练JSONL", null, false);
+            this.overlayButton(graphics2D, "impFile", rectangle.x + 36, rectangle.y + 546, 96, 38, "导入", null, false);
+            this.overlayButton(graphics2D, "hisExport", rectangle.x + 140, rectangle.y + 546, 96, 38, "导出", null, false);
+            this.overlayButton(graphics2D, "hisClear", rectangle.x + 244, rectangle.y + 546, 84, 38, "清空", null, false);
+            this.overlayButton(graphics2D, "hisEdit", rectangle.x + 336, rectangle.y + 546, 84, 38, "修改", null, false);
             this.overlayButton(graphics2D, "hisClose", rectangle.x + rectangle.width - 152, rectangle.y + 546, 116, 38, "关闭", null, false);
         }
 
@@ -3069,6 +3248,17 @@ public class LiuYaoApp {
                     this.exportTraining();
                     return;
                 }
+                case "hisExport": {
+                    int r = this.msgAsk("导出", "选择导出格式", new String[]{"Markdown (.md)", "编码 (.txt)", "简道云表格 (.xlsx)", "取消"}, 0);
+                    if (r == 0) {
+                        this.exportHistory();
+                    } else if (r == 1) {
+                        this.exportCodes();
+                    } else if (r == 2) {
+                        this.exportSheet();
+                    }
+                    return;
+                }
                 case "hisAll": {
                     this.exportHistory();
                     return;
@@ -3138,30 +3328,21 @@ public class LiuYaoApp {
                         this.repaint();
                         return;
                     }
-                    if (string.startsWith("his")) {
+                    if (string.startsWith("hisEditBtn")) {
+                        int n = Integer.parseInt(string.substring(10));
+                        int n2 = this.historyOffset + n;
+                        if (this.history != null && n2 >= 0 && n2 < this.history.size()) {
+                            this.loadHistoryEntry(this.history.get(n2));
+                            this.closeOverlay();
+                            this.editChartInfo();
+                        }
+                    } else if (string.startsWith("his")) {
                         int n = Integer.parseInt(string.substring(3));
                         int n2 = this.historyOffset + n;
                         if (this.history != null && n2 >= 0 && n2 < this.history.size()) {
-                            LiuYaoHistory.Entry entry = this.history.get(n2);
-                            this.yongPos = LiuYaoCore.yongPosOfCode(entry.yong == null ? "" : entry.yong);
-                            if (this.yongPos == 0 && entry.code != null && entry.code.length() > 4) {
-                                this.yongPos = LiuYaoCore.yongPosOfCode(entry.code.substring(4));
-                            }
-                            this.question = entry.question == null ? "" : entry.question;
-                            this.hostName = entry.name == null ? "" : entry.name;
-                            this.male = !"\u5973".equals(entry.gender);
-                            this.hostGender = entry.gender == null ? "" : entry.gender;
-                            this.comment = entry.comment == null ? "" : entry.comment;
-                            this.commentSaved = this.comment;
-                            this.commentDirty = false;
-                            if (this.commentArea != null) {
-                                this.commentArea.setText(this.comment);
-                            }
-                            this.view = 1;
-                            this.setChart(LiuYaoCore.chart(entry.time(), entry.values), false);
-                            this.sample = false;
+                            this.loadHistoryEntry(this.history.get(n2));
                             this.closeOverlay();
-                            this.showToast("已载入 " + entry.datetime);
+                            this.showToast("已载入 " + this.history.get(n2).datetime);
                         }
                     }
                 }
@@ -3179,6 +3360,17 @@ public class LiuYaoApp {
             this.hostName = this.nameInput.getText() == null ? "" : this.nameInput.getText().trim();
             this.hostGender = this.male ? "\u7537" : "\u5973";
             this.entryError = "";
+            // 起卦前收集档案信息（简道云 表格2 必填项）
+            if (!this.archiveReady) {
+                if (this.hostName.isEmpty() || this.question.isEmpty()) {
+                    this.msgWarn("起卦前请填写", "卦主姓名（完整姓名）与占卜问题为表格2 必填项，请先在起卦页填写。");
+                    return false;
+                }
+                if (!this.askArchive()) {
+                    return false;
+                }
+                this.archiveReady = true;
+            }
             if (this.method == 4) {
                 String code = this.codeInput.getText() == null ? "" : this.codeInput.getText().trim();
                 int[] values = LiuYaoCore.valuesOfChartCode(code);
@@ -3262,6 +3454,7 @@ public class LiuYaoApp {
             this.stopShaking();
             this.benBits = -1;
             this.bianBits = -1;
+            this.archiveReady = false;
             // 起新卦：入口页的 问题 / 性别 / 姓名 复位（本卦记录仍用上面已保存的 question/hostName/hostGender）
             if (this.questionInput != null) {
                 this.questionInput.setText("");
@@ -3507,6 +3700,207 @@ public class LiuYaoApp {
             return f;
         }
 
+        private javax.swing.JComboBox<String> styleCombo(javax.swing.JComboBox<String> box) {
+            box.setFont(ChartPanel.body(13.0f));
+            box.setBackground(new java.awt.Color(255, 253, 248));
+            box.setForeground(INK);
+            box.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, 38));
+            box.setPreferredSize(new java.awt.Dimension(320, 38));
+            box.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            return box;
+        }
+
+        /** 大类下拉：包含「（请选择）」占位。 */
+        private javax.swing.JComboBox<String> categoryCombo(final String[] holder) {
+            String[] items = new String[CATEGORIES.length + 1];
+            items[0] = "（请选择）";
+            System.arraycopy(CATEGORIES, 0, items, 1, CATEGORIES.length);
+            javax.swing.JComboBox<String> box = styleCombo(new javax.swing.JComboBox<String>(items));
+            boolean found = false;
+            for (String c : CATEGORIES) {
+                if (c.equals(holder[0])) {
+                    found = true;
+                }
+            }
+            box.setSelectedItem(found ? holder[0] : "（请选择）");
+            box.addActionListener(e -> {
+                Object sel = box.getSelectedItem();
+                holder[0] = sel == null || "（请选择）".equals(sel) ? "" : String.valueOf(sel);
+            });
+            return box;
+        }
+
+        /** 卦金下拉：* / 其他金额（弹窗自由填写）。 */
+        private javax.swing.JComboBox<String> feeCombo(final String[] holder, final java.awt.Window parent) {
+            final java.util.List<String> items = new java.util.ArrayList<String>();
+            items.add("*");
+            items.add("其他金额");
+            final String cur = holder[0];
+            if (cur != null && !cur.isEmpty() && !"*".equals(cur) && !"其他金额".equals(cur)) {
+                items.add(1, cur);
+            }
+            final javax.swing.JComboBox<String> box = styleCombo(new javax.swing.JComboBox<String>(items.toArray(new String[0])));
+            box.setSelectedItem(cur == null || cur.isEmpty() ? "*" : cur);
+            final boolean[] adjusting = new boolean[]{false};
+            box.addActionListener(e -> {
+                if (adjusting[0]) {
+                    return;
+                }
+                Object sel = box.getSelectedItem();
+                if ("其他金额".equals(sel)) {
+                    String prev = holder[0] == null || holder[0].isEmpty() ? "*" : holder[0];
+                    String v = this.inputDialog("卦金金额", "请输入卦金（自由填写，例如：5、可乐、特殊用户/*）", prev);
+                    adjusting[0] = true;
+                    if (v == null || v.trim().isEmpty()) {
+                        box.setSelectedItem(prev);
+                    } else {
+                        holder[0] = v.trim();
+                        if (!items.contains(holder[0])) {
+                            items.add(holder[0]);
+                            box.addItem(holder[0]);
+                        }
+                        box.setSelectedItem(holder[0]);
+                    }
+                    adjusting[0] = false;
+                } else {
+                    holder[0] = sel == null ? "" : String.valueOf(sel);
+                }
+            });
+            return box;
+        }
+
+        /** 是/否类下拉：读取时用 holder[0]。 */
+        private javax.swing.JComboBox<String> textCombo(String[] items, final String[] holder) {
+            javax.swing.JComboBox<String> box = styleCombo(new javax.swing.JComboBox<String>(items));
+            if (holder[0] == null || holder[0].isEmpty() || !java.util.Arrays.asList(items).contains(holder[0])) {
+                box.setSelectedIndex(0);
+            } else {
+                box.setSelectedItem(holder[0]);
+            }
+            holder[0] = String.valueOf(box.getSelectedItem());
+            box.addActionListener(e -> holder[0] = String.valueOf(box.getSelectedItem()));
+            return box;
+        }
+
+        /** 起卦前的档案信息（简道云 表格2 必填项：是否代占、大类、卦师、卦金）。 */
+        private boolean askArchive() {
+            final boolean[] ok = new boolean[]{false};
+            java.awt.Window owner = javax.swing.SwingUtilities.getWindowAncestor(this);
+            final javax.swing.JDialog dialog = new javax.swing.JDialog(owner, "档案信息", java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+            dialog.setUndecorated(true);
+            final javax.swing.JPanel card = new javax.swing.JPanel(new java.awt.BorderLayout(0, 12)) {
+                @Override
+                protected void paintComponent(java.awt.Graphics graphics) {
+                    java.awt.Graphics2D g2 = (java.awt.Graphics2D) graphics.create();
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setColor(new Color(251, 247, 238));
+                    g2.fillRoundRect(0, 0, getWidth(), getHeight(), 18, 18);
+                    g2.setColor(BORDER);
+                    g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 18, 18);
+                    g2.dispose();
+                }
+            };
+            card.setOpaque(false);
+            card.setBorder(javax.swing.BorderFactory.createEmptyBorder(20, 26, 18, 26));
+            javax.swing.JLabel titleLabel = new javax.swing.JLabel("档案信息（表格2 必填）");
+            titleLabel.setFont(ChartPanel.display(19.0f));
+            titleLabel.setForeground(INK);
+            titleLabel.setBorder(javax.swing.BorderFactory.createCompoundBorder(
+                    javax.swing.BorderFactory.createMatteBorder(0, 4, 0, 0, CINNABAR),
+                    javax.swing.BorderFactory.createEmptyBorder(0, 10, 0, 0)));
+            javax.swing.JPanel head = new javax.swing.JPanel(new java.awt.BorderLayout());
+            head.setOpaque(false);
+            head.add(titleLabel, java.awt.BorderLayout.WEST);
+            javax.swing.JLabel close = new javax.swing.JLabel("×");
+            close.setFont(ChartPanel.body(18.0f));
+            close.setForeground(MUTED);
+            close.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+            close.addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override
+                public void mouseClicked(java.awt.event.MouseEvent e) {
+                    dialog.dispose();
+                }
+            });
+            head.add(close, java.awt.BorderLayout.EAST);
+            card.add(head, java.awt.BorderLayout.NORTH);
+
+            javax.swing.JPanel form = new javax.swing.JPanel();
+            form.setOpaque(false);
+            form.setLayout(new javax.swing.BoxLayout(form, javax.swing.BoxLayout.Y_AXIS));
+            String[] dzHolder = new String[]{this.daiZhan ? "是" : "不是"};
+            final javax.swing.JComboBox<String> dzBox = this.textCombo(new String[]{"不是", "是"}, dzHolder);
+            String[] catHolder = new String[]{this.category};
+            final javax.swing.JComboBox<String> catBox = this.categoryCombo(catHolder);
+            String defaultGuaShi = this.guaShi == null || this.guaShi.isEmpty()
+                    ? LiuYaoApp.loadSettings().getProperty("guaShi", "") : this.guaShi;
+            final javax.swing.JTextField guaShiField = this.dialogField(defaultGuaShi);
+            String[] feeHolder = new String[]{this.fee == null || this.fee.isEmpty() ? "*" : this.fee};
+            final javax.swing.JComboBox<String> feeBox = this.feeCombo(feeHolder, dialog);
+            String defaultContact = this.contact == null || this.contact.isEmpty()
+                    ? LiuYaoApp.loadSettings().getProperty("contact", "") : this.contact;
+            final javax.swing.JTextField contactField = this.dialogField(defaultContact);
+            final javax.swing.JTextField extraField = this.dialogField(this.extra);
+            final javax.swing.JLabel err = new javax.swing.JLabel(" ");
+            err.setFont(ChartPanel.body(11.5f));
+            err.setForeground(CINNABAR);
+            err.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+
+            this.addFormRow(form, "是否代占", dzBox, 38);
+            this.addFormRow(form, "大类", catBox, 38);
+            this.addFormRow(form, "卦师", guaShiField, 38);
+            this.addFormRow(form, "卦金", feeBox, 38);
+            this.addFormRow(form, "联系方式", contactField, 38);
+            this.addFormRow(form, "其他补充", extraField, 38);
+            javax.swing.JLabel hint = new javax.swing.JLabel("占卜时间 / 姓名（完整姓名）/ 性别 / 具体问题 在起卦页填写；卦象与解卦内容自动生成；保密级别统一公开");
+            hint.setFont(ChartPanel.body(10.5f));
+            hint.setForeground(FAINT);
+            hint.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            form.add(err);
+            form.add(hint);
+            card.add(form, java.awt.BorderLayout.CENTER);
+
+            javax.swing.JPanel btns = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 10, 0));
+            btns.setOpaque(false);
+            PaperButton cancel = new PaperButton("取消", false);
+            PaperButton okBtn = new PaperButton("继续起卦", true);
+            cancel.addActionListener(e -> dialog.dispose());
+            okBtn.addActionListener(e -> {
+                String cat = catHolder[0];
+                String gs = guaShiField.getText() == null ? "" : guaShiField.getText().trim();
+                if (cat == null || cat.isEmpty()) {
+                    err.setText("请选择大类（表格2 必填）");
+                    return;
+                }
+                if (gs.isEmpty()) {
+                    err.setText("请填写卦师（表格2 必填）");
+                    return;
+                }
+                this.daiZhan = "是".equals(String.valueOf(dzBox.getSelectedItem()));
+                this.category = cat;
+                this.guaShi = gs;
+                this.fee = feeHolder[0] == null || feeHolder[0].isEmpty() ? "*" : feeHolder[0];
+                this.contact = contactField.getText() == null ? "" : contactField.getText().trim();
+                this.extra = extraField.getText() == null ? "" : extraField.getText().trim();
+                java.util.Properties p = LiuYaoApp.loadSettings();
+                p.setProperty("guaShi", gs);
+                p.setProperty("contact", this.contact);
+                LiuYaoApp.storeSettings(p);
+                ok[0] = true;
+                dialog.dispose();
+            });
+            btns.add(cancel);
+            btns.add(okBtn);
+            card.add(btns, java.awt.BorderLayout.SOUTH);
+            dialog.setContentPane(card);
+            dialog.getRootPane().setDefaultButton(okBtn);
+            dialog.getRootPane().registerKeyboardAction(e -> dialog.dispose(),
+                    javax.swing.KeyStroke.getKeyStroke("ESCAPE"), javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+            dialog.pack();
+            dialog.setLocationRelativeTo(owner == null ? this : owner);
+            dialog.setVisible(true);
+            return ok[0];
+        }
+
         /** 修改当前卦的卦主信息：姓名 / 性别 / 占问 / 起卦时间（改时间则重算整盘）。 */
         private void editChartInfo() {
             final String[] chosen = new String[]{null};
@@ -3543,6 +3937,17 @@ public class LiuYaoApp {
             final javax.swing.JTextField nameField = this.dialogField(this.hostName);
             final javax.swing.JTextField qField = this.dialogField(this.question);
             final javax.swing.JTextField timeField = this.dialogField(this.chart.time.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
+            String[] dzHolder = new String[]{this.daiZhan ? "是" : "不是"};
+            final javax.swing.JComboBox<String> dzBox = this.textCombo(new String[]{"不是", "是"}, dzHolder);
+            String[] catHolder = new String[]{this.category};
+            final javax.swing.JComboBox<String> catBox = this.categoryCombo(catHolder);
+            final javax.swing.JTextField guaShiField = this.dialogField(this.guaShi);
+            String[] feeHolder = new String[]{this.fee == null || this.fee.isEmpty() ? "*" : this.fee};
+            final javax.swing.JComboBox<String> feeBox = this.feeCombo(feeHolder, dialog);
+            final javax.swing.JTextField contactField = this.dialogField(this.contact);
+            final javax.swing.JTextField extraField = this.dialogField(this.extra);
+            String[] verHolder = new String[]{this.verified == null || this.verified.isEmpty() ? "未知" : this.verified};
+            final javax.swing.JComboBox<String> verBox = this.textCombo(new String[]{"未知", "是", "否"}, verHolder);
             final boolean[] maleSel = new boolean[]{this.male};
             final PaperButton maleBtn = new PaperButton("男", maleSel[0]);
             final PaperButton femaleBtn = new PaperButton("女", !maleSel[0]);
@@ -3570,7 +3975,14 @@ public class LiuYaoApp {
             this.addFormRow(form, "卦主性别", sexWrap, 42);
             this.addFormRow(form, "占卜问题", qField, 38);
             this.addFormRow(form, "起卦时间", timeField, 38);
-            javax.swing.JLabel hint = new javax.swing.JLabel("时间格式：yyyy-MM-dd HH:mm，改动后整盘按新时间重算");
+            this.addFormRow(form, "是否代占", dzBox, 38);
+            this.addFormRow(form, "大类", catBox, 38);
+            this.addFormRow(form, "卦师", guaShiField, 38);
+            this.addFormRow(form, "卦金", feeBox, 38);
+            this.addFormRow(form, "联系方式", contactField, 38);
+            this.addFormRow(form, "其他补充", extraField, 38);
+            this.addFormRow(form, "是否应验", verBox, 38);
+            javax.swing.JLabel hint = new javax.swing.JLabel("时间格式：yyyy-MM-dd HH:mm，改动后整盘按新时间重算；姓名请填完整姓名（导出自动拆姓/名）");
             hint.setFont(ChartPanel.body(10.5f));
             hint.setForeground(FAINT);
             hint.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
@@ -3596,10 +4008,27 @@ public class LiuYaoApp {
                 long newMillis = nt.atZone(LiuYaoCore.ZONE).toInstant().toEpochMilli();
                 String name = nameField.getText() == null ? "" : nameField.getText().trim();
                 String q = qField.getText() == null ? "" : qField.getText().trim();
+                String cat = catHolder[0];
+                String gs = guaShiField.getText() == null ? "" : guaShiField.getText().trim();
+                if (cat == null || cat.isEmpty()) {
+                    this.msgError("修改", "请选择大类（表格2 必填）");
+                    return;
+                }
+                if (gs.isEmpty()) {
+                    this.msgError("修改", "请填写卦师（表格2 必填）");
+                    return;
+                }
                 this.hostName = name;
                 this.question = q;
                 this.male = maleSel[0];
                 this.hostGender = maleSel[0] ? "男" : "女";
+                this.daiZhan = "是".equals(String.valueOf(dzBox.getSelectedItem()));
+                this.category = cat;
+                this.guaShi = gs;
+                this.fee = feeHolder[0] == null || feeHolder[0].isEmpty() ? "*" : feeHolder[0];
+                this.contact = contactField.getText() == null ? "" : contactField.getText().trim();
+                this.extra = extraField.getText() == null ? "" : extraField.getText().trim();
+                this.verified = String.valueOf(verBox.getSelectedItem());
                 java.util.List<LiuYaoHistory.Entry> list = this.history == null ? LiuYaoHistory.load() : this.history;
                 LiuYaoCore.Chart newChart = timeChanged ? LiuYaoCore.chart(nt, this.chart.values) : this.chart;
                 for (LiuYaoHistory.Entry entry : list) {
@@ -3612,6 +4041,13 @@ public class LiuYaoApp {
                         entry.comment = this.comment == null ? "" : this.comment;
                         entry.yong = LiuYaoCore.yongCode(this.yongPos);
                         entry.code = LiuYaoCore.chartCode(newChart);
+                        entry.daiZhan = this.daiZhan;
+                        entry.guaShi = this.guaShi;
+                        entry.category = this.category;
+                        entry.fee = this.fee;
+                        entry.contact = this.contact;
+                        entry.extra = this.extra;
+                        entry.verified = this.verified;
                         break;
                     }
                 }
@@ -4140,7 +4576,7 @@ public class LiuYaoApp {
             graphics2D.setStroke(new BasicStroke(1.0f));
             graphics2D.drawRoundRect(n + 17, n5 + 39, 270, 62, 13, 13);
             ChartPanel.textCenter(graphics2D, "起  卦", (float)n + 152.0f, n5 + 66, ChartPanel.display(24.0f), new Color(255, 248, 238));
-            ChartPanel.textCenter(graphics2D, "四种起卦方式", (float)n + 152.0f, n5 + 88, ChartPanel.body(10.0f), new Color(255, 244, 232, 190));
+            ChartPanel.textCenter(graphics2D, "五种起卦方式", (float)n + 152.0f, n5 + 88, ChartPanel.body(10.0f), new Color(255, 244, 232, 190));
             this.ghostButton(graphics2D, "export", n + 16, n5 + 110, 88, 34, "保存导出");
             this.ghostButton(graphics2D, "history", n + 112, n5 + 110, 88, 34, "历史记录");
             this.ghostButton(graphics2D, "editChart", n + 208, n5 + 110, 80, 34, "修改");
@@ -4349,7 +4785,7 @@ public class LiuYaoApp {
             graphics2D.setStroke(new BasicStroke(1.0f));
             graphics2D.drawRoundRect(n4, n2 + 118, n5, 40, 9, 9);
             if (this.questionInput.getText() == null || this.questionInput.getText().isEmpty()) {
-                ChartPanel.text(graphics2D, "可不填", n4 + 14, n2 + 143, ChartPanel.body(11.0f), FAINT);
+                ChartPanel.text(graphics2D, "占问之事（必填）", n4 + 14, n2 + 143, ChartPanel.body(11.0f), FAINT);
             }
 
             // 起卦时间（在此确定，起卦后沿用）
@@ -4377,7 +4813,7 @@ public class LiuYaoApp {
             graphics2D.setStroke(new BasicStroke(1.0f));
             graphics2D.drawRoundRect(n4 + 250, n2 + 270, 250, 30, 9, 9);
             if (this.nameInput.getText() == null || this.nameInput.getText().isEmpty()) {
-                ChartPanel.text(graphics2D, "可不填", n4 + 264, n2 + 290, ChartPanel.body(11.0f), FAINT);
+                ChartPanel.text(graphics2D, "完整姓名（如 张三）", n4 + 264, n2 + 290, ChartPanel.body(11.0f), FAINT);
             }
 
             // 起卦方式
