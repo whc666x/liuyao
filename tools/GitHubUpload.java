@@ -156,11 +156,34 @@ public final class GitHubUpload {
         String body = "{\"tag_name\":\"" + esc(tag) + "\",\"name\":\"" + esc(title)
                 + "\",\"body\":\"" + esc(notes) + "\",\"draft\":false,\"prerelease\":false}";
         String resp = request("POST", "https://api.github.com/repos/" + repo + "/releases", body, "application/json", null);
-        if (lastStatus != 201) {
-            throw new IllegalStateException("创建 Release 失败: " + resp);
+        String id;
+        if (lastStatus == 201) {
+            id = field(resp, "id");
+            System.out.println("release id=" + id + " tag=" + field(resp, "tag_name"));
+        } else {
+            // 该 tag 的 Release 已存在：改为更新（改说明 + 替换同名附件）
+            String existing = request("GET", "https://api.github.com/repos/" + repo + "/releases/tags/" + tag, null, "application/json", null);
+            if (lastStatus != 200) {
+                throw new IllegalStateException("创建/查找 Release 失败: " + resp);
+            }
+            id = field(existing, "id");
+            String patch = request("PATCH", "https://api.github.com/repos/" + repo + "/releases/" + id,
+                    "{\"name\":\"" + esc(title) + "\",\"body\":\"" + esc(notes) + "\"}", "application/json", null);
+            System.out.println("release exists, updated id=" + id + " status=" + lastStatus);
+            java.util.Map<String, Long> oldAssets = new java.util.HashMap<>();
+            java.util.regex.Matcher am = java.util.regex.Pattern.compile("\"id\":(\\d+),\"node_id\":\"[^\"]*\",\"name\":\"([^\"]*)\"").matcher(existing);
+            while (am.find()) {
+                oldAssets.put(am.group(2), Long.parseLong(am.group(1)));
+            }
+            for (String asset : assets) {
+                String name = Paths.get(asset).getFileName().toString();
+                Long aid = oldAssets.get(name);
+                if (aid != null) {
+                    request("DELETE", "https://api.github.com/repos/" + repo + "/releases/assets/" + aid, null, "application/json", null);
+                    System.out.println("delete old asset " + name + " status=" + lastStatus);
+                }
+            }
         }
-        String id = field(resp, "id");
-        System.out.println("release id=" + id + " tag=" + field(resp, "tag_name"));
         for (String asset : assets) {
             Path p = Paths.get(asset);
             String name = p.getFileName().toString();
