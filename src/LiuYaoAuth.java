@@ -74,6 +74,21 @@ public final class LiuYaoAuth {
         return post("/api/bind", b);
     }
 
+    public static Map<String, String> changePassword(String token, String oldPassword, String newPassword) {
+        Map<String, String> b = new LinkedHashMap<>();
+        b.put("token", token);
+        b.put("oldPassword", oldPassword);
+        b.put("newPassword", newPassword);
+        return post("/api/change-password", b);
+    }
+
+    public static Map<String, String> setAvatar(String token, String avatarBase64) {
+        Map<String, String> b = new LinkedHashMap<>();
+        b.put("token", token);
+        b.put("avatar", avatarBase64 == null ? "" : avatarBase64);
+        return post("/api/set-avatar", b);
+    }
+
     public static Map<String, String> feedback(String token, String content, String contact) {
         Map<String, String> b = new LinkedHashMap<>();
         b.put("token", token == null ? "" : token);
