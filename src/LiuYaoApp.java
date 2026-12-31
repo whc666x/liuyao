@@ -4085,7 +4085,7 @@ public class LiuYaoApp {
                     return;
                 }
                 String key = "HKCU\\Software\\Classes\\Applications\\六爻排盘.exe";
-                String cmd = "\"" + exe.getAbsolutePath() + "\" \"%1\"";
+                String cmd = "\\\"" + exe.getAbsolutePath() + "\\\" \\\"%1\\\"";
                 this.regAdd(key, "/ve", "/d", "六爻排盘", "/f");
                 this.regAdd(key, "/v", "FriendlyAppName", "/d", "六爻排盘", "/f");
                 for (String ext : new String[]{".md", ".txt", ".html", ".htm", ".xlsx"}) {
