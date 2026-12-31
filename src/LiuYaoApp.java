@@ -908,6 +908,9 @@ public class LiuYaoApp {
         private int dictScroll = 0;
         private java.util.List<String> dictDrawn = null;
         private java.util.List<Boolean> dictBold = null;
+        private java.util.List<Integer> dictRaw = null;
+        private java.util.List<Integer> dictLevel = null;
+        private final java.util.Set<Integer> dictCollapsed = new java.util.HashSet<Integer>();
         private int calYear = LocalDate.now().getYear();
         private int calMonth = LocalDate.now().getMonthValue();
         private LocalDate calSelected = LocalDate.now();
@@ -1731,7 +1734,7 @@ public class LiuYaoApp {
                     return new Rectangle(320, 60, 800, 820);
                 }
                 case 10: {
-                    return new Rectangle(330, 40, 780, 880);
+                    return new Rectangle(390, 120, 660, 700);
                 }
                 default: {
                     int n = Math.max(4, Math.min(22, this.detailLineCount()));
@@ -2055,6 +2058,14 @@ public class LiuYaoApp {
             String gender = "";
             String question = "";
             String comment = "";
+            String daiZhan = "";
+            String category = "";
+            String guaShi = "";
+            String fee = "";
+            String contact = "";
+            String extra = "";
+            String verified = "";
+            boolean archive = false;
         }
 
         /** 卦名 → 64 卦 bits（找不到返回 -1）。 */
@@ -2234,6 +2245,16 @@ public class LiuYaoApp {
                 r.gender = map.getOrDefault("性别", "");
                 r.question = map.getOrDefault("占问", "");
                 r.comment = map.getOrDefault("解评", "");
+                r.daiZhan = map.getOrDefault("是否代占", "");
+                r.category = map.getOrDefault("大类", "");
+                r.guaShi = map.getOrDefault("卦师", "");
+                r.fee = map.getOrDefault("卦金", "");
+                r.contact = map.getOrDefault("联系方式", "");
+                r.extra = map.getOrDefault("其他补充", "");
+                r.verified = map.getOrDefault("是否应验", "");
+                r.archive = map.containsKey("是否代占") || map.containsKey("大类") || map.containsKey("卦师")
+                        || map.containsKey("卦金") || map.containsKey("联系方式") || map.containsKey("其他补充")
+                        || map.containsKey("是否应验");
                 out.add(r);
             }
             return out;
@@ -2306,6 +2327,23 @@ public class LiuYaoApp {
                     this.commentDirty = false;
                     this.view = 1;
                     this.chartLocked = true;
+                    this.daiZhan = false;
+                    this.guaShi = "";
+                    this.category = "";
+                    this.fee = "";
+                    this.contact = "";
+                    this.extra = "";
+                    this.verified = "未知";
+                    if (r.archive) {
+                        this.daiZhan = "是".equals(r.daiZhan) || "true".equalsIgnoreCase(r.daiZhan);
+                        this.guaShi = r.guaShi == null ? "" : r.guaShi;
+                        this.category = r.category == null ? "" : r.category;
+                        this.fee = r.fee == null ? "" : r.fee;
+                        this.contact = r.contact == null ? "" : r.contact;
+                        this.extra = r.extra == null ? "" : r.extra;
+                        this.verified = r.verified == null || r.verified.isEmpty() ? "未知" : r.verified;
+                        this.archiveReady = true;
+                    }
                     this.setChart(LiuYaoCore.chart(r.time,
                             new int[]{values[0], values[1], values[2], values[3], values[4], values[5]}), false);
                     this.sample = false;
@@ -2327,6 +2365,21 @@ public class LiuYaoApp {
                     LiuYaoCore.Chart c = LiuYaoCore.chart(r.time,
                             new int[]{values[0], values[1], values[2], values[3], values[4], values[5]});
                     this.history = LiuYaoHistory.record(c, this.history, r.question, r.name, r.gender, yp, r.comment);
+                    if (r.archive) {
+                        long mm = r.time.atZone(LiuYaoCore.ZONE).toInstant().toEpochMilli();
+                        for (LiuYaoHistory.Entry he : this.history) {
+                            if (he.millis == mm && java.util.Arrays.equals(he.values, c.values)) {
+                                he.daiZhan = "是".equals(r.daiZhan) || "true".equalsIgnoreCase(r.daiZhan);
+                                he.category = r.category == null ? "" : r.category;
+                                he.guaShi = r.guaShi == null ? "" : r.guaShi;
+                                he.fee = r.fee == null ? "" : r.fee;
+                                he.contact = r.contact == null ? "" : r.contact;
+                                he.extra = r.extra == null ? "" : r.extra;
+                                he.verified = r.verified == null || r.verified.isEmpty() ? "未知" : r.verified;
+                                break;
+                            }
+                        }
+                    }
                     added++;
                 }
                 LiuYaoHistory.save(this.history);
@@ -2965,26 +3018,54 @@ public class LiuYaoApp {
 
         // ── 辞典 ──────────────────────────────────────────────────────
         private void drawDictionaryOverlay(Graphics2D graphics2D, Rectangle rectangle) {
-            this.overlayTitle(graphics2D, rectangle, "辞典", "纳甲 · 六爻术语解释");
-            int width = rectangle.width - 112;
+            this.overlayTitle(graphics2D, rectangle, "辞典", "纳甲 · 六爻术语解释（点标题展开 / 折叠）");
+            java.util.List<String> raw = this.dictionaryContent();
             java.util.List<String> wrapped = new java.util.ArrayList<String>();
-            java.util.List<Boolean> bold = new java.util.ArrayList<Boolean>();
-            for (String line : this.dictionaryContent()) {
-                if (line.startsWith("【")) {
-                    wrapped.add(line);
-                    bold.add(Boolean.TRUE);
-                } else if (line.trim().isEmpty()) {
-                    wrapped.add("");
-                    bold.add(Boolean.FALSE);
+            java.util.List<Integer> levels = new java.util.ArrayList<Integer>();
+            java.util.List<Integer> raws = new java.util.ArrayList<Integer>();
+            int availBody = rectangle.width - 154;
+            int currentL1 = -1;
+            int currentL2 = -1;
+            for (int i = 0; i < raw.size(); i++) {
+                String s = raw.get(i);
+                int bar = s.indexOf('|');
+                int level = Integer.parseInt(s.substring(0, bar));
+                String text = s.substring(bar + 1);
+                if (level == 1) {
+                    currentL1 = i;
+                    currentL2 = -1;
+                    boolean collapsed = this.dictCollapsed.contains(Integer.valueOf(i));
+                    wrapped.add((collapsed ? "＋ " : "－ ") + "【" + text + "】");
+                    levels.add(Integer.valueOf(1));
+                    raws.add(Integer.valueOf(i));
+                } else if (level == 2) {
+                    if (currentL1 >= 0 && this.dictCollapsed.contains(Integer.valueOf(currentL1))) {
+                        continue;
+                    }
+                    currentL2 = i;
+                    boolean hasChild = i + 1 < raw.size() && raw.get(i + 1).startsWith("3|");
+                    boolean collapsed = hasChild && this.dictCollapsed.contains(Integer.valueOf(i));
+                    wrapped.add("    " + (hasChild ? (collapsed ? "＋ " : "－ ") : "· ") + text);
+                    levels.add(Integer.valueOf(2));
+                    raws.add(Integer.valueOf(i));
                 } else {
-                    for (String s : ChartPanel.wrap(graphics2D, "· " + line, (float) width, ChartPanel.body(11.5f))) {
-                        wrapped.add(s);
-                        bold.add(Boolean.FALSE);
+                    if (currentL1 >= 0 && this.dictCollapsed.contains(Integer.valueOf(currentL1))) {
+                        continue;
+                    }
+                    if (currentL2 >= 0 && this.dictCollapsed.contains(Integer.valueOf(currentL2))) {
+                        continue;
+                    }
+                    java.util.List<String> wl = ChartPanel.wrap(graphics2D, text, (float) availBody, ChartPanel.body(11.5f));
+                    for (int k = 0; k < wl.size(); k++) {
+                        wrapped.add((k == 0 ? "· " : "  ") + wl.get(k));
+                        levels.add(Integer.valueOf(3));
+                        raws.add(Integer.valueOf(-1));
                     }
                 }
             }
             this.dictDrawn = wrapped;
-            this.dictBold = bold;
+            this.dictLevel = levels;
+            this.dictRaw = raws;
             int lineH = 22;
             int listTop = rectangle.y + 112;
             int visible = Math.max(1, (rectangle.height - 112 - 24) / lineH);
@@ -2995,13 +3076,16 @@ public class LiuYaoApp {
                 if (idx >= wrapped.size()) {
                     break;
                 }
-                String s = wrapped.get(idx);
-                if (s.isEmpty()) {
-                    continue;
+                int lvl = levels.get(idx).intValue();
+                float tx = rectangle.x + 44.0f + (lvl == 1 ? 0 : (lvl == 2 ? 18 : 38));
+                float ty = listTop + r * lineH + 14;
+                Font font = lvl == 1 ? ChartPanel.bodyBold(14.0f) : (lvl == 2 ? ChartPanel.bodyBold(12.0f) : ChartPanel.body(11.5f));
+                Color color = lvl == 1 ? CINNABAR : (lvl == 2 ? INK : MUTED);
+                ChartPanel.text(graphics2D, wrapped.get(idx), tx, ty, font, color);
+                if (raws.get(idx).intValue() >= 0) {
+                    this.registerOverlay("dictT" + raws.get(idx).intValue(), rectangle.x + 38,
+                            listTop + r * lineH, rectangle.width - 86, lineH);
                 }
-                boolean b = bold.get(idx).booleanValue();
-                ChartPanel.text(graphics2D, s, rectangle.x + 44, listTop + r * lineH + 14,
-                        b ? ChartPanel.bodyBold(12.0f) : ChartPanel.body(11.5f), b ? CINNABAR : INK);
             }
             this.drawOverlayScrollBar(graphics2D, 5, rectangle.x + rectangle.width - 34, listTop,
                     visible * lineH - 4, wrapped.size(), visible, this.dictScroll);
@@ -3009,42 +3093,71 @@ public class LiuYaoApp {
 
         private java.util.List<String> dictionaryContent() {
             java.util.List<String> out = new java.util.ArrayList<String>();
-            out.add("【纳甲】将八经卦配以天干地支作为装卦基础；内卦（初、二、三爻）与外卦（四、五、上爻）纳支不同，六爻排盘依此定纳甲。");
-            out.add("【八宫纳甲】乾：内卦 甲子、甲寅、甲辰；外卦 壬午、壬申、壬戌");
-            out.add("坤：内卦 乙未、乙巳、乙卯；外卦 癸丑、癸亥、癸酉");
-            out.add("震：内卦 庚子、庚寅、庚辰；外卦 庚午、庚申、庚戌");
-            out.add("巽：内卦 辛丑、辛亥、辛酉；外卦 辛未、辛巳、辛卯");
-            out.add("坎：内卦 戊寅、戊辰、戊午；外卦 戊申、戊戌、戊子");
-            out.add("离：内卦 己卯、己丑、己亥；外卦 己酉、己未、己巳");
-            out.add("艮：内卦 丙辰、丙午、丙申；外卦 丙戌、丙子、丙寅");
-            out.add("兑：内卦 丁巳、丁卯、丁丑；外卦 丁亥、丁酉、丁未");
-            out.add("【六爻爻象】6=老阴（动）、7=少阳（静）、8=少阴（静）、9=老阳（动）；自初爻向上装卦，老阴变阳、老阳变阴。");
-            out.add("【六亲】以本宫五行为“我”：生我者父母，同我者兄弟，我生者子孙，我克者妻财，克我者官鬼。");
-            out.add("【用神·原神·忌神·仇神】用神为所占之事；生用神者为原神；克用神者为忌神；生忌神者为仇神。");
-            out.add("【六神】青龙（木）、朱雀（火）、勾陈（土）、螣蛇（土）、白虎（金）、玄武（水），按日干起六神。");
-            out.add("【世应】世爻代表自己/主方，应爻代表所问之人或事；世应生克与旺衰为断卦要点。");
-            out.add("【旺相休囚死】以月建五行为准：同我旺，月生我相，我生月休，我克月囚，月克我死。");
-            out.add("【日辰生克】日辰对爻：同支为临日，同五行为比和，生我日生，克我日克，我克日耗；我生日泄不单独标注。");
-            out.add("【月建生克】月建为当月节令五行：同支为临月，同五行为比和，月生、月克、月耗；月破为与月建相冲；另有月合、月刑、月害（需开启“日月害”）。");
-            out.add("【六合】子丑、寅亥、卯戌、辰酉、巳申、午未相合。");
-            out.add("【三合局】申子辰合水、亥卯未合木、寅午戌合火、巳酉丑合金；动爻与日、月凑齐三支可论三合局。");
-            out.add("【六冲】子午、丑未、寅申、卯酉、辰戌、巳亥相冲。");
-            out.add("【相刑】子卯相刑；寅巳申三刑；丑戌未三刑；辰午酉亥自刑。");
-            out.add("【六害】子未、丑午、寅巳、卯辰、申亥、酉戌相害。");
-            out.add("【月破·日破·暗动】与月建相冲为月破，与日辰相冲为日破；旺相静爻被日冲为暗动。");
-            out.add("【旬空】按日柱定旬空（甲子旬空戌亥、甲戌旬空申酉……），出空、填实之期方可论用。");
-            out.add("【入墓】木墓未、火墓戌、土墓辰、金墓丑、水墓辰；日辰为墓为日墓，月建为墓为月墓（可在设置中关闭“月墓成立”）。");
-            out.add("【伏神·飞神】用神不上卦时取本宫首卦对应之爻为伏神，伏神之上为飞神；分飞生伏、伏生飞、飞克伏、伏克飞、比和。");
-            out.add("【反吟·伏吟】卦变反吟：乾↔巽、坎↔离、震↔兑、艮↔坤；卦变伏吟：乾↔震。爻变相冲为爻反吟，变同支为伏吟。");
-            out.add("【动爻·变爻】动爻为事之发端，变爻为事之趋向；变爻可与本爻论化进、化退、回头生克、化空、化墓、化冲、化合。");
-            out.add("【化进·化退】寅化卯、巳化午、申化酉、亥化子、丑化辰、辰化未、未化戌、戌化丑为化进；反向为化退。");
-            out.add("【六冲卦·六合卦】六冲卦多主散，六合卦多主合；仍以用神旺衰、动静生克定吉凶。");
-            out.add("【神煞】常见有天乙贵人、驿马、桃花、文昌、羊刃、劫煞、亡神、禄神、华盖等；仅作辅助参考。");
-            out.add("【变卦卦宫】变卦自有卦宫与五行；本应用六亲以本卦（本宫）五行来定，变卦卦宫在标题下方仅作参考。");
-            out.add("【六十四卦与八宫】上下两个经卦相重成六十四卦；每卦分属八宫，各有本宫、一世至五世、游魂、归魂。");
+            out.add("1|象");
+            out.add("2|纳甲");
+            out.add("3|将八经卦配以天干地支作为装卦基础；内卦（初、二、三爻）与外卦（四、五、上爻）纳支不同，六爻排盘依此定纳甲。");
+            out.add("2|八宫纳甲表");
+            out.add("3|乾：内卦 甲子、甲寅、甲辰；外卦 壬午、壬申、壬戌");
+            out.add("3|坤：内卦 乙未、乙巳、乙卯；外卦 癸丑、癸亥、癸酉");
+            out.add("3|震：内卦 庚子、庚寅、庚辰；外卦 庚午、庚申、庚戌");
+            out.add("3|巽：内卦 辛丑、辛亥、辛酉；外卦 辛未、辛巳、辛卯");
+            out.add("3|坎：内卦 戊寅、戊辰、戊午；外卦 戊申、戊戌、戊子");
+            out.add("3|离：内卦 己卯、己丑、己亥；外卦 己酉、己未、己巳");
+            out.add("3|艮：内卦 丙辰、丙午、丙申；外卦 丙戌、丙子、丙寅");
+            out.add("3|兑：内卦 丁巳、丁卯、丁丑；外卦 丁亥、丁酉、丁未");
+            out.add("2|六爻爻象");
+            out.add("3|6=老阴（动）、7=少阳（静）、8=少阴（静）、9=老阳（动）；自初爻向上装卦，老阴变阳、老阳变阴。");
+            out.add("2|六亲");
+            out.add("3|以本宫五行为“我”：生我者父母，同我者兄弟，我生者子孙，我克者妻财，克我者官鬼。");
+            out.add("2|六神");
+            out.add("3|青龙（木）、朱雀（火）、勾陈（土）、螣蛇（土）、白虎（金）、玄武（水），按日干起六神。");
+            out.add("2|世应");
+            out.add("3|世爻代表自己/主方，应爻代表所问之人或事；世应生克与旺衰为断卦要点。");
+            out.add("2|伏神·飞神");
+            out.add("3|用神不上卦时取本宫首卦对应之爻为伏神，伏神之上为飞神；分飞生伏、伏生飞、飞克伏、伏克飞、比和。");
+            out.add("2|动爻·变爻");
+            out.add("3|动爻为事之发端，变爻为事之趋向；变爻可与本爻论化进、化退、回头生克、化空、化墓、化冲、化合。");
+            out.add("2|反吟·伏吟");
+            out.add("3|卦变反吟：乾↔巽、坎↔离、震↔兑、艮↔坤；卦变伏吟：乾↔震。爻变相冲为爻反吟，变同支为伏吟。");
+            out.add("2|变卦卦宫");
+            out.add("3|变卦自有卦宫与五行；本应用六亲以本卦（本宫）五行来定，变卦卦宫在标题下方仅作参考。");
+            out.add("2|六十四卦与八宫");
+            out.add("3|上下两个经卦相重成六十四卦；每卦分属八宫，各有本宫、一世至五世、游魂、归魂。");
+            out.add("1|理");
+            out.add("2|用神·原神·忌神·仇神");
+            out.add("3|用神为所占之事；生用神者为原神；克用神者为忌神；生忌神者为仇神。");
+            out.add("2|旺相休囚死");
+            out.add("3|以月建五行为准：同我旺，月生我相，我生月休，我克月囚，月克我死。");
+            out.add("2|日辰生克");
+            out.add("3|日辰对爻：同支为临日，同五行为比和，生我日生，克我日克，我克日耗；我生日泄不单独标注。");
+            out.add("2|月建生克");
+            out.add("3|月建为当月节令五行：同支为临月，同五行为比和，月生、月克、月耗；月破为与月建相冲；另有月合、月刑、月害（需开启“日月害”）。");
+            out.add("2|六合");
+            out.add("3|子丑、寅亥、卯戌、辰酉、巳申、午未相合。");
+            out.add("2|三合局");
+            out.add("3|申子辰合水、亥卯未合木、寅午戌合火、巳酉丑合金；动爻与日、月凑齐三支可论三合局。");
+            out.add("2|六冲");
+            out.add("3|子午、丑未、寅申、卯酉、辰戌、巳亥相冲。");
+            out.add("2|相刑");
+            out.add("3|子卯相刑；寅巳申三刑；丑戌未三刑；辰午酉亥自刑。");
+            out.add("2|六害");
+            out.add("3|子未、丑午、寅巳、卯辰、申亥、酉戌相害。");
+            out.add("2|月破·日破·暗动");
+            out.add("3|与月建相冲为月破，与日辰相冲为日破；旺相静爻被日冲为暗动。");
+            out.add("2|旬空");
+            out.add("3|按日柱定旬空（甲子旬空戌亥、甲戌旬空申酉……），出空、填实之期方可论用。");
+            out.add("2|入墓");
+            out.add("3|木墓未、火墓戌、土墓辰、金墓丑、水墓辰；日辰为墓为日墓，月建为墓为月墓（可在设置中关闭“月墓成立”）。");
+            out.add("2|化进·化退");
+            out.add("3|寅化卯、巳化午、申化酉、亥化子、丑化辰、辰化未、未化戌、戌化丑为化进；反向为化退。");
+            out.add("2|回头生克·化空墓冲合");
+            out.add("3|动爻变出之爻生本爻为回头生、克本爻为回头克；变爻旬空为化空，临墓为化墓，与本爻相冲为化冲，相合为化合。");
+            out.add("2|六冲卦·六合卦");
+            out.add("3|六冲卦多主散，六合卦多主合；仍以用神旺衰、动静生克定吉凶。");
+            out.add("2|神煞");
+            out.add("3|常见有天乙贵人、驿马、桃花、文昌、羊刃、劫煞、亡神、禄神、华盖等；仅作辅助参考。");
             return out;
         }
-
         // ── 万年历 ────────────────────────────────────────────────────
         private void calShift(int months) {
             java.time.YearMonth ym = java.time.YearMonth.of(this.calYear, this.calMonth).plusMonths(months);
@@ -3071,23 +3184,23 @@ public class LiuYaoApp {
             this.sbKind = 0;
             this.overlayTitle(graphics2D, rectangle, "万年历", "查日子 · 农历 · 干支 · 建除宜忌");
             int x = rectangle.x + 40;
-            int y = rectangle.y + 100;
+            int y = rectangle.y + 96;
             int innerW = rectangle.width - 80;
-            this.overlaySmallButton(graphics2D, "calPrevY", x, y, 62, 30, "‹ 年");
-            this.overlaySmallButton(graphics2D, "calPrevM", x + 68, y, 62, 30, "‹ 月");
-            this.overlaySmallButton(graphics2D, "calNextM", x + innerW - 130, y, 62, 30, "月 ›");
-            this.overlaySmallButton(graphics2D, "calNextY", x + innerW - 62, y, 62, 30, "年 ›");
-            ChartPanel.textCenter(graphics2D, this.calYear + "年" + this.calMonth + "月", x + innerW / 2.0f, y + 21,
+            this.overlaySmallButton(graphics2D, "calPrevY", x, y, 54, 28, "‹ 年");
+            this.overlaySmallButton(graphics2D, "calPrevM", x + 60, y, 54, 28, "‹ 月");
+            this.overlaySmallButton(graphics2D, "calNextM", x + innerW - 114, y, 54, 28, "月 ›");
+            this.overlaySmallButton(graphics2D, "calNextY", x + innerW - 54, y, 54, 28, "年 ›");
+            ChartPanel.textCenter(graphics2D, this.calYear + "年" + this.calMonth + "月", x + innerW / 2.0f, y + 20,
                     ChartPanel.display(20.0f), INK);
             String[] wk = {"日", "一", "二", "三", "四", "五", "六"};
             int cw = innerW / 7;
             int weekY = y + 44;
             for (int i = 0; i < 7; i++) {
-                ChartPanel.textCenter(graphics2D, wk[i], x + i * cw + cw / 2.0f, weekY, ChartPanel.body(11.5f),
+                ChartPanel.textCenter(graphics2D, wk[i], x + i * cw + cw / 2.0f, weekY, ChartPanel.bodyBold(11.0f),
                         (i == 0 || i == 6) ? CINNABAR : MUTED);
             }
-            int gridY = y + 56;
-            int cellH = 64;
+            int gridY = y + 54;
+            int cellH = 52;
             LocalDate first = LocalDate.of(this.calYear, this.calMonth, 1);
             int offset = first.getDayOfWeek().getValue() % 7;
             int days = java.time.YearMonth.of(this.calYear, this.calMonth).lengthOfMonth();
@@ -3119,46 +3232,46 @@ public class LiuYaoApp {
                     graphics2D.drawRoundRect(cx, cy, cw - 4, cellH - 4, 8, 8);
                 }
                 boolean weekend = col == 0 || col == 6;
-                ChartPanel.textCenter(graphics2D, String.valueOf(d), cx + (cw - 4) / 2.0f, cy + 23,
-                        ChartPanel.display(16.0f), weekend ? CINNABAR : INK);
+                ChartPanel.textCenter(graphics2D, String.valueOf(d), cx + (cw - 4) / 2.0f, cy + 20,
+                        ChartPanel.display(15.0f).deriveFont(1), weekend ? CINNABAR : INK);
                 LiuYaoCalendar.Lunar lunar = LiuYaoCalendar.solarToLunar(date);
                 ChartPanel.textCenter(graphics2D, lunar.term != null ? lunar.term : lunar.dayName,
-                        cx + (cw - 4) / 2.0f, cy + 40, ChartPanel.body(9.5f), lunar.term != null ? GOLD : MUTED);
+                        cx + (cw - 4) / 2.0f, cy + 36, ChartPanel.bodyBold(9.0f), lunar.term != null ? GOLD : MUTED);
                 LiuYaoCore.FourPillars dayPillars = LiuYaoCore.FourPillars.of(date.atTime(12, 0));
-                ChartPanel.textCenter(graphics2D, dayPillars.day.text(), cx + (cw - 4) / 2.0f, cy + 56,
-                        ChartPanel.body(9.0f), MUTED);
+                ChartPanel.textCenter(graphics2D, dayPillars.day.text(), cx + (cw - 4) / 2.0f, cy + 50,
+                        ChartPanel.bodyBold(8.8f), MUTED);
             }
             LocalDate sel = this.calSelected == null ? LocalDate.now() : this.calSelected;
             LiuYaoCalendar.Lunar sl = LiuYaoCalendar.solarToLunar(sel);
             LiuYaoCore.FourPillars sp = LiuYaoCore.FourPillars.of(sel.atTime(12, 0));
             int jc = LiuYaoCalendar.jianchuIndex(sp.month.branch, sp.day.branch);
             String wd = "星期" + wk[sel.getDayOfWeek().getValue() % 7];
-            int dy = gridY + 6 * cellH + 28;
+            int dy = gridY + 6 * cellH + 26;
             ChartPanel.text(graphics2D, sel.getYear() + "年" + sel.getMonthValue() + "月" + sel.getDayOfMonth() + "日 "
-                    + wd + " · 农历 " + sl.monthName + sl.dayName, x, dy, ChartPanel.body(13.0f), INK);
-            dy += 28;
-            ChartPanel.text(graphics2D, "干支 " + sp.year.text() + "年 " + sp.month.text() + "月 " + sp.day.text()
-                    + "日 · 生肖" + LiuYaoCalendar.ANIMALS[sp.year.branch % 12], x, dy, ChartPanel.body(11.5f), MUTED);
+                    + wd + " · 农历 " + sl.monthName + sl.dayName, x, dy, ChartPanel.bodyBold(12.5f), INK);
             dy += 26;
+            ChartPanel.text(graphics2D, "干支 " + sp.year.text() + "年 " + sp.month.text() + "月 " + sp.day.text()
+                    + "日 · 生肖" + LiuYaoCalendar.ANIMALS[sp.year.branch % 12], x, dy, ChartPanel.bodyBold(11.0f), MUTED);
+            dy += 24;
             ChartPanel.text(graphics2D, "建除 " + LiuYaoCalendar.JIANCHU[jc] + "日（"
                     + (LiuYaoCalendar.isHuangDao(jc) ? "黄道日" : "黑道日") + "） · 冲"
                     + LiuYaoCalendar.chongAnimal(sp.day.branch) + " · 煞" + LiuYaoCalendar.shaFang(sp.day.branch),
-                    x, dy, ChartPanel.body(11.5f), MUTED);
-            dy += 30;
+                    x, dy, ChartPanel.bodyBold(11.0f), MUTED);
+            dy += 26;
             for (String line : ChartPanel.wrap(graphics2D, "宜：" + LiuYaoCalendar.JIANCHU_YI[jc],
-                    (float) innerW, ChartPanel.body(11.5f))) {
-                ChartPanel.text(graphics2D, line, x, dy, ChartPanel.body(11.5f), new Color(63, 111, 78));
-                dy += 22;
+                    (float) innerW, ChartPanel.bodyBold(11.0f))) {
+                ChartPanel.text(graphics2D, line, x, dy, ChartPanel.bodyBold(11.0f), new Color(63, 111, 78));
+                dy += 20;
             }
             for (String line : ChartPanel.wrap(graphics2D, "忌：" + LiuYaoCalendar.JIANCHU_JI[jc],
-                    (float) innerW, ChartPanel.body(11.5f))) {
-                ChartPanel.text(graphics2D, line, x, dy, ChartPanel.body(11.5f), CINNABAR);
-                dy += 22;
+                    (float) innerW, ChartPanel.bodyBold(11.0f))) {
+                ChartPanel.text(graphics2D, line, x, dy, ChartPanel.bodyBold(11.0f), CINNABAR);
+                dy += 20;
             }
-            int by = rectangle.y + rectangle.height - 64;
-            this.overlayButton(graphics2D, "calUse", x, by, 120, 40, "用此日", null, true);
-            this.overlayButton(graphics2D, "calToday", x + 136, by, 96, 40, "今天", null, false);
-            this.overlayButton(graphics2D, "calClose", rectangle.x + rectangle.width - 160, by, 116, 40, "关闭", null, false);
+            int by = rectangle.y + rectangle.height - 60;
+            this.overlayButton(graphics2D, "calUse", x, by, 110, 38, "用此日", null, true);
+            this.overlayButton(graphics2D, "calToday", x + 126, by, 88, 38, "今天", null, false);
+            this.overlayButton(graphics2D, "calClose", rectangle.x + rectangle.width - 150, by, 110, 38, "关闭", null, false);
         }
         // ── 设置（显示设置移到顶部入口）──────────────────────────────────
         private void drawSettingsOverlay(Graphics2D graphics2D, Rectangle rectangle) {
@@ -5767,6 +5880,37 @@ public class LiuYaoApp {
             btns.setOpaque(false);
             PaperButton cancel = new PaperButton("取消", false);
             PaperButton ok = new PaperButton("保存", true);
+            PaperButton del = new PaperButton("删除本条", false);
+            del.addActionListener(e -> {
+                java.util.List<LiuYaoHistory.Entry> list = this.history == null ? LiuYaoHistory.load() : this.history;
+                long curMillis = this.chart.time.atZone(LiuYaoCore.ZONE).toInstant().toEpochMilli();
+                int idx = -1;
+                for (int i = 0; i < list.size(); i++) {
+                    LiuYaoHistory.Entry en = list.get(i);
+                    if (en.millis == curMillis && java.util.Arrays.equals(en.values, this.chart.values)) {
+                        idx = i;
+                        break;
+                    }
+                }
+                if (idx < 0) {
+                    this.msgWarn("删除记录", "当前这卦不在历史记录里（可能未保存）。");
+                    return;
+                }
+                int r = this.msgAsk("删除记录", "确定删除这条历史记录吗？删除后不可恢复。", new String[]{"删除", "取消"}, 1);
+                if (r != 0) {
+                    return;
+                }
+                list.remove(idx);
+                this.history = list;
+                LiuYaoHistory.save(list);
+                dialog.dispose();
+                this.showToast("已删除这条历史记录");
+                if (this.overlay == 3) {
+                    this.repaint();
+                } else {
+                    this.openOverlay(3);
+                }
+            });
             cancel.addActionListener(e -> dialog.dispose());
             ok.addActionListener(e -> {
                 java.time.LocalDateTime nt = timeSel[0];
@@ -5847,6 +5991,7 @@ public class LiuYaoApp {
                 this.repaint();
                 this.showToast("已修改" + (timeChanged ? "（整盘按新时间重算）" : ""));
             });
+            btns.add(del);
             btns.add(cancel);
             btns.add(ok);
             card.add(btns, java.awt.BorderLayout.SOUTH);
