@@ -25,6 +25,7 @@ final class LiuYaoAux {
     static boolean showRiYueHai = false;
     static boolean showFuFanYin = true;
     static boolean tombMonthOn = true;
+    static boolean showSanHe = true;
 
     // ---------------------------------------------------------------- 基础
 
@@ -187,6 +188,26 @@ final class LiuYaoAux {
             return "囚";
         }
         return "死";
+    }
+
+    /** 日月对应：同支=临月/临日；同五行=比和；泄不标；其余生/克/耗。 */
+    static String relationWordFor(String prefix, int otherBranch, int otherElem, int branch, int elem) {
+        if (mod(otherBranch, 12) == mod(branch, 12)) {
+            return "临" + prefix;
+        }
+        if (otherElem == elem) {
+            return prefix + "比和";
+        }
+        if (mod(otherElem + 1, 5) == elem) {
+            return prefix + "生";
+        }
+        if (mod(otherElem + 2, 5) == elem) {
+            return prefix + "克";
+        }
+        if (mod(elem + 1, 5) == otherElem) {
+            return "";
+        }
+        return prefix + "耗";
     }
 
     /** 五行生克：prefix+比和/生/克/泄/耗（例如 月生、日克）。 */
@@ -677,12 +698,30 @@ final class LiuYaoAux {
                 n.detail(Li(pos(i)) + "爻　" + r.relation + "　" + r.naJia.stem + r.naJia.branch
                         + LiuYaoCore.WUXING[r.naJia.element] + "　" + (r.yang ? "阳" : "阴")
                         + (r.moving ? "　动" : "　静") + "　" + r.shen);
+                String dayDisp = branch == dayBranch ? "临日" : dayAct;
+                if ("日泄".equals(dayDisp)) {
+                    dayDisp = "";
+                } else if ("比和".equals(dayDisp)) {
+                    dayDisp = "日比和";
+                }
                 n.detail("旺衰：月建" + chart.pillars.month.text() + "（" + LiuYaoCore.WUXING[monthElem] + "）→ "
-                        + n.wangShuai + "　" + dayAct);
-                n.detail("月建：" + relationWord("月", monthElem, elem)
-                        + (monthNotes.isEmpty() ? "" : "、" + join(monthNotes)));
-                n.detail("日辰：" + relationWord("日", dayElem, elem)
-                        + (dayNotes.isEmpty() ? "" : "、" + join(dayNotes)));
+                        + n.wangShuai + (dayDisp.isEmpty() ? "" : "　" + dayDisp));
+                List<String> mNotes = new ArrayList<String>(monthNotes);
+                if (branch == monthBranch) {
+                    mNotes.remove("临月建");
+                }
+                List<String> dNotes = new ArrayList<String>(dayNotes);
+                if (branch == dayBranch) {
+                    dNotes.remove("临日建");
+                }
+                String mWord = relationWordFor("月", monthBranch, monthElem, branch, elem);
+                String dWord = relationWordFor("日", dayBranch, dayElem, branch, elem);
+                String mLine = (mWord.isEmpty() ? "" : mWord)
+                        + (!mWord.isEmpty() && !mNotes.isEmpty() ? "、" : "") + join(mNotes);
+                n.detail("月建：" + (mLine.isEmpty() ? "无" : mLine));
+                String dLine = (dWord.isEmpty() ? "" : dWord)
+                        + (!dWord.isEmpty() && !dNotes.isEmpty() ? "、" : "") + join(dNotes);
+                n.detail("日辰：" + (dLine.isEmpty() ? "无" : dLine));
                 if (r.kong) {
                     n.detail("旬空：空亡（出空、填实之期方可论用）");
                 }
@@ -732,6 +771,7 @@ final class LiuYaoAux {
         }
 
         private void computeChartNotes() {
+            if (showSanHe) {
             // 三合局：六爻 + 日月 凑齐三支
             int dayBranch = chart.pillars.day.branch;
             int monthBranch = chart.pillars.month.branch;
@@ -769,6 +809,7 @@ final class LiuYaoAux {
                     chartNotes.add("三合" + LiuYaoCore.WUXING[SAN_HE_ELEM[g]] + "局（" + SAN_HE_NAME[g] + "）："
                             + who.toString().trim());
                 }
+            }
             }
             if (chart.hasMoving) {
                 chartNotes.add("动爻：" + chart.movingText());
