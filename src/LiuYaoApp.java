@@ -70,7 +70,7 @@ import javax.swing.UIManager;
 
 public class LiuYaoApp {
     /** 版本号：每次修改递增末位（v0.0.N），显示在标题下方。 */
-    public static final String VERSION = "v0.0.35";
+    public static final String VERSION = "v0.0.36";
     static final int DESIGN_W = 1440;
     static final int DESIGN_H = 960;
     static final int[] SAMPLE_CAST = new int[]{6, 7, 7, 7, 7, 7};
@@ -901,6 +901,16 @@ public class LiuYaoApp {
         private boolean showRiYueHai = false;
         private boolean showFuFanYin = true;
         private boolean chartLocked = true;
+        private boolean showSanHe = true;
+        private static final int SETTINGS_TOTAL = 14;
+        private static final int SETTINGS_VISIBLE = 8;
+        private int settingsScroll = 0;
+        private int dictScroll = 0;
+        private java.util.List<String> dictDrawn = null;
+        private java.util.List<Boolean> dictBold = null;
+        private int calYear = LocalDate.now().getYear();
+        private int calMonth = LocalDate.now().getMonthValue();
+        private LocalDate calSelected = LocalDate.now();
         private int overlay;
         private int detailPos = 1;
         private java.util.List<LiuYaoHistory.Entry> history;
@@ -1203,7 +1213,8 @@ public class LiuYaoApp {
                             ChartPanel.this.sbGrabOffset = sp.y - ChartPanel.this.sbThumbY;
                             return;
                         }
-                        if (ChartPanel.this.overlay == 8 || ChartPanel.this.overlay == 4 || ChartPanel.this.overlay == 3) {
+                        if (ChartPanel.this.overlay == 8 || ChartPanel.this.overlay == 4 || ChartPanel.this.overlay == 3
+                                || ChartPanel.this.overlay == 5 || ChartPanel.this.overlay == 9) {
                             ChartPanel.this.dragScrollOverlay = ChartPanel.this.overlay;
                             ChartPanel.this.dragScrollLastY = sp.y;
                             ChartPanel.this.dragScrollAccum = 0;
@@ -1280,7 +1291,8 @@ public class LiuYaoApp {
                         Point dp = ChartPanel.this.designPoint(mouseEvent);
                         ChartPanel.this.dragScrollAccum += dp.y - ChartPanel.this.dragScrollLastY;
                         ChartPanel.this.dragScrollLastY = dp.y;
-                        int step = ChartPanel.this.dragScrollOverlay == 3 ? 56 : 24;
+                        int step = ChartPanel.this.dragScrollOverlay == 3 ? 56
+                                : (ChartPanel.this.dragScrollOverlay == 5 ? 34 : 24);
                         while (ChartPanel.this.dragScrollAccum <= -step) {
                             ChartPanel.this.dragScrollBy(ChartPanel.this.dragScrollOverlay, 1);
                             ChartPanel.this.dragScrollAccum += step;
@@ -1311,6 +1323,19 @@ public class LiuYaoApp {
                 }
             });
             this.addMouseWheelListener(mouseWheelEvent -> {
+                if (this.overlay == 5) {
+                    this.settingsScroll = Math.max(0, Math.min(Math.max(0, SETTINGS_TOTAL - SETTINGS_VISIBLE),
+                            this.settingsScroll + mouseWheelEvent.getWheelRotation()));
+                    this.repaint();
+                    mouseWheelEvent.consume();
+                    return;
+                }
+                if (this.overlay == 9) {
+                    this.dictScroll = Math.max(0, this.dictScroll + mouseWheelEvent.getWheelRotation() * 2);
+                    this.repaint();
+                    mouseWheelEvent.consume();
+                    return;
+                }
                 if (this.overlay == 8) {
                     this.changelogScroll = Math.max(0, this.changelogScroll + mouseWheelEvent.getWheelRotation() * 3);
                     this.repaint();
@@ -1365,6 +1390,11 @@ public class LiuYaoApp {
             } else if (kind == 3) {
                 int total = this.history == null ? 0 : this.history.size();
                 this.historyOffset = Math.max(0, Math.min(Math.max(0, total - 9), this.historyOffset + dir));
+            } else if (kind == 5) {
+                this.settingsScroll = Math.max(0, Math.min(Math.max(0, SETTINGS_TOTAL - SETTINGS_VISIBLE),
+                        this.settingsScroll + dir));
+            } else if (kind == 9) {
+                this.dictScroll = Math.max(0, this.dictScroll + dir);
             }
             this.repaint();
         }
@@ -1414,6 +1444,14 @@ public class LiuYaoApp {
                 }
                 case "settings": {
                     this.openOverlay(5);
+                    break;
+                }
+                case "dict": {
+                    this.openOverlay(9);
+                    break;
+                }
+                case "calendar": {
+                    this.openOverlay(10);
                     break;
                 }
                 case "avatarMenu": {
@@ -1629,6 +1667,18 @@ public class LiuYaoApp {
             if (this.pickerOpen || this.overlay == n) {
                 return;
             }
+            if (n == 5) {
+                this.settingsScroll = 0;
+            } else if (9 == n) {
+                this.dictScroll = 0;
+                this.dictDrawn = null;
+                this.dictBold = null;
+            } else if (n == 10) {
+                LocalDate today = LocalDate.now();
+                this.calSelected = today;
+                this.calYear = today.getYear();
+                this.calMonth = today.getMonthValue();
+            }
             this.overlay = n;
             this.overlayHotspots.clear();
             this.layoutEntryInputs();
@@ -1666,7 +1716,7 @@ public class LiuYaoApp {
                     return new Rectangle(340, 168, 760, 584);
                 }
                 case 5: {
-                    return new Rectangle(440, 20, 560, 900);
+                    return new Rectangle(440, 130, 560, 660);
                 }
                 case 6: {
                     return new Rectangle(300, 56, 840, 848);
@@ -1676,6 +1726,12 @@ public class LiuYaoApp {
                 }
                 case 8: {
                     return new Rectangle(300, 120, 840, 700);
+                }
+                case 9: {
+                    return new Rectangle(320, 60, 800, 820);
+                }
+                case 10: {
+                    return new Rectangle(330, 40, 780, 880);
                 }
                 default: {
                     int n = Math.max(4, Math.min(22, this.detailLineCount()));
@@ -1732,6 +1788,14 @@ public class LiuYaoApp {
                 }
                 case 8: {
                     this.drawChangelogOverlay(graphics2D, rectangle);
+                    break;
+                }
+                case 9: {
+                    this.drawDictionaryOverlay(graphics2D, rectangle);
+                    break;
+                }
+                case 10: {
+                    this.drawCalendarOverlay(graphics2D, rectangle);
                     break;
                 }
                 default: {
@@ -2876,28 +2940,253 @@ public class LiuYaoApp {
             this.overlayButton(graphics2D, "hisClose", rectangle.x + rectangle.width - 152, rectangle.y + 546, 116, 38, "关闭", null, false);
         }
 
+        /** 顶部通用小按钮（辞典 / 万年历）。 */
+        private void drawHeaderButton(Graphics2D g, String id, int x, int y, int w, int h, String text) {
+            this.register(id, x, y, w, h);
+            boolean hov = id.equals(this.hovered);
+            g.setColor(hov ? new Color(178, 58, 47, 26) : new Color(255, 252, 245, 130));
+            g.fillRoundRect(x, y, w, h, 9, 9);
+            g.setColor(hov ? new Color(178, 58, 47, 170) : new Color(212, 194, 169));
+            g.setStroke(new BasicStroke(1.0f));
+            g.drawRoundRect(x, y, w, h, 9, 9);
+            ChartPanel.textCenter(g, text, x + w / 2.0f, y + 24, ChartPanel.body(12.0f), hov ? CINNABAR : INK);
+        }
+
+        private void overlaySmallButton(Graphics2D g, String id, int x, int y, int w, int h, String label) {
+            this.registerOverlay(id, x, y, w, h);
+            boolean hov = id.equals(this.hovered);
+            g.setColor(hov ? new Color(178, 58, 47, 26) : new Color(255, 252, 245, 160));
+            g.fillRoundRect(x, y, w, h, 8, 8);
+            g.setColor(hov ? new Color(178, 58, 47, 170) : new Color(212, 194, 169));
+            g.setStroke(new BasicStroke(1.0f));
+            g.drawRoundRect(x, y, w, h, 8, 8);
+            ChartPanel.textCenter(g, label, x + w / 2.0f, y + h / 2 + 4.0f, ChartPanel.body(11.0f), hov ? CINNABAR : INK);
+        }
+
+        // ── 辞典 ──────────────────────────────────────────────────────
+        private void drawDictionaryOverlay(Graphics2D graphics2D, Rectangle rectangle) {
+            this.overlayTitle(graphics2D, rectangle, "辞典", "纳甲 · 六爻术语解释");
+            int width = rectangle.width - 112;
+            java.util.List<String> wrapped = new java.util.ArrayList<String>();
+            java.util.List<Boolean> bold = new java.util.ArrayList<Boolean>();
+            for (String line : this.dictionaryContent()) {
+                if (line.startsWith("【")) {
+                    wrapped.add(line);
+                    bold.add(Boolean.TRUE);
+                } else if (line.trim().isEmpty()) {
+                    wrapped.add("");
+                    bold.add(Boolean.FALSE);
+                } else {
+                    for (String s : ChartPanel.wrap(graphics2D, "· " + line, (float) width, ChartPanel.body(11.5f))) {
+                        wrapped.add(s);
+                        bold.add(Boolean.FALSE);
+                    }
+                }
+            }
+            this.dictDrawn = wrapped;
+            this.dictBold = bold;
+            int lineH = 22;
+            int listTop = rectangle.y + 112;
+            int visible = Math.max(1, (rectangle.height - 112 - 24) / lineH);
+            int maxScroll = Math.max(0, wrapped.size() - visible);
+            this.dictScroll = Math.max(0, Math.min(maxScroll, this.dictScroll));
+            for (int r = 0; r < visible; r++) {
+                int idx = this.dictScroll + r;
+                if (idx >= wrapped.size()) {
+                    break;
+                }
+                String s = wrapped.get(idx);
+                if (s.isEmpty()) {
+                    continue;
+                }
+                boolean b = bold.get(idx).booleanValue();
+                ChartPanel.text(graphics2D, s, rectangle.x + 44, listTop + r * lineH + 14,
+                        b ? ChartPanel.bodyBold(12.0f) : ChartPanel.body(11.5f), b ? CINNABAR : INK);
+            }
+            this.drawOverlayScrollBar(graphics2D, 5, rectangle.x + rectangle.width - 34, listTop,
+                    visible * lineH - 4, wrapped.size(), visible, this.dictScroll);
+        }
+
+        private java.util.List<String> dictionaryContent() {
+            java.util.List<String> out = new java.util.ArrayList<String>();
+            out.add("【纳甲】将八经卦配以天干地支作为装卦基础；内卦（初、二、三爻）与外卦（四、五、上爻）纳支不同，六爻排盘依此定纳甲。");
+            out.add("【八宫纳甲】乾：内卦 甲子、甲寅、甲辰；外卦 壬午、壬申、壬戌");
+            out.add("坤：内卦 乙未、乙巳、乙卯；外卦 癸丑、癸亥、癸酉");
+            out.add("震：内卦 庚子、庚寅、庚辰；外卦 庚午、庚申、庚戌");
+            out.add("巽：内卦 辛丑、辛亥、辛酉；外卦 辛未、辛巳、辛卯");
+            out.add("坎：内卦 戊寅、戊辰、戊午；外卦 戊申、戊戌、戊子");
+            out.add("离：内卦 己卯、己丑、己亥；外卦 己酉、己未、己巳");
+            out.add("艮：内卦 丙辰、丙午、丙申；外卦 丙戌、丙子、丙寅");
+            out.add("兑：内卦 丁巳、丁卯、丁丑；外卦 丁亥、丁酉、丁未");
+            out.add("【六爻爻象】6=老阴（动）、7=少阳（静）、8=少阴（静）、9=老阳（动）；自初爻向上装卦，老阴变阳、老阳变阴。");
+            out.add("【六亲】以本宫五行为“我”：生我者父母，同我者兄弟，我生者子孙，我克者妻财，克我者官鬼。");
+            out.add("【用神·原神·忌神·仇神】用神为所占之事；生用神者为原神；克用神者为忌神；生忌神者为仇神。");
+            out.add("【六神】青龙（木）、朱雀（火）、勾陈（土）、螣蛇（土）、白虎（金）、玄武（水），按日干起六神。");
+            out.add("【世应】世爻代表自己/主方，应爻代表所问之人或事；世应生克与旺衰为断卦要点。");
+            out.add("【旺相休囚死】以月建五行为准：同我旺，月生我相，我生月休，我克月囚，月克我死。");
+            out.add("【日辰生克】日辰对爻：同支为临日，同五行为比和，生我日生，克我日克，我克日耗；我生日泄不单独标注。");
+            out.add("【月建生克】月建为当月节令五行：同支为临月，同五行为比和，月生、月克、月耗；月破为与月建相冲；另有月合、月刑、月害（需开启“日月害”）。");
+            out.add("【六合】子丑、寅亥、卯戌、辰酉、巳申、午未相合。");
+            out.add("【三合局】申子辰合水、亥卯未合木、寅午戌合火、巳酉丑合金；动爻与日、月凑齐三支可论三合局。");
+            out.add("【六冲】子午、丑未、寅申、卯酉、辰戌、巳亥相冲。");
+            out.add("【相刑】子卯相刑；寅巳申三刑；丑戌未三刑；辰午酉亥自刑。");
+            out.add("【六害】子未、丑午、寅巳、卯辰、申亥、酉戌相害。");
+            out.add("【月破·日破·暗动】与月建相冲为月破，与日辰相冲为日破；旺相静爻被日冲为暗动。");
+            out.add("【旬空】按日柱定旬空（甲子旬空戌亥、甲戌旬空申酉……），出空、填实之期方可论用。");
+            out.add("【入墓】木墓未、火墓戌、土墓辰、金墓丑、水墓辰；日辰为墓为日墓，月建为墓为月墓（可在设置中关闭“月墓成立”）。");
+            out.add("【伏神·飞神】用神不上卦时取本宫首卦对应之爻为伏神，伏神之上为飞神；分飞生伏、伏生飞、飞克伏、伏克飞、比和。");
+            out.add("【反吟·伏吟】卦变反吟：乾↔巽、坎↔离、震↔兑、艮↔坤；卦变伏吟：乾↔震。爻变相冲为爻反吟，变同支为伏吟。");
+            out.add("【动爻·变爻】动爻为事之发端，变爻为事之趋向；变爻可与本爻论化进、化退、回头生克、化空、化墓、化冲、化合。");
+            out.add("【化进·化退】寅化卯、巳化午、申化酉、亥化子、丑化辰、辰化未、未化戌、戌化丑为化进；反向为化退。");
+            out.add("【六冲卦·六合卦】六冲卦多主散，六合卦多主合；仍以用神旺衰、动静生克定吉凶。");
+            out.add("【神煞】常见有天乙贵人、驿马、桃花、文昌、羊刃、劫煞、亡神、禄神、华盖等；仅作辅助参考。");
+            out.add("【变卦卦宫】变卦自有卦宫与五行；本应用六亲以本卦（本宫）五行来定，变卦卦宫在标题下方仅作参考。");
+            out.add("【六十四卦与八宫】上下两个经卦相重成六十四卦；每卦分属八宫，各有本宫、一世至五世、游魂、归魂。");
+            return out;
+        }
+
+        // ── 万年历 ────────────────────────────────────────────────────
+        private void calShift(int months) {
+            java.time.YearMonth ym = java.time.YearMonth.of(this.calYear, this.calMonth).plusMonths(months);
+            int y = ym.getYear();
+            if (y < 1900) {
+                y = 1900;
+                ym = java.time.YearMonth.of(1900, 1);
+            } else if (y > 2100) {
+                y = 2100;
+                ym = java.time.YearMonth.of(2100, 12);
+            }
+            this.calYear = ym.getYear();
+            this.calMonth = ym.getMonthValue();
+            this.calAdjustSelected();
+        }
+
+        private void calAdjustSelected() {
+            int day = this.calSelected == null ? 1 : this.calSelected.getDayOfMonth();
+            int len = java.time.YearMonth.of(this.calYear, this.calMonth).lengthOfMonth();
+            this.calSelected = LocalDate.of(this.calYear, this.calMonth, Math.max(1, Math.min(len, day)));
+        }
+
+        private void drawCalendarOverlay(Graphics2D graphics2D, Rectangle rectangle) {
+            this.sbKind = 0;
+            this.overlayTitle(graphics2D, rectangle, "万年历", "查日子 · 农历 · 干支 · 建除宜忌");
+            int x = rectangle.x + 40;
+            int y = rectangle.y + 100;
+            int innerW = rectangle.width - 80;
+            this.overlaySmallButton(graphics2D, "calPrevY", x, y, 62, 30, "‹ 年");
+            this.overlaySmallButton(graphics2D, "calPrevM", x + 68, y, 62, 30, "‹ 月");
+            this.overlaySmallButton(graphics2D, "calNextM", x + innerW - 130, y, 62, 30, "月 ›");
+            this.overlaySmallButton(graphics2D, "calNextY", x + innerW - 62, y, 62, 30, "年 ›");
+            ChartPanel.textCenter(graphics2D, this.calYear + "年" + this.calMonth + "月", x + innerW / 2.0f, y + 21,
+                    ChartPanel.display(20.0f), INK);
+            String[] wk = {"日", "一", "二", "三", "四", "五", "六"};
+            int cw = innerW / 7;
+            int weekY = y + 44;
+            for (int i = 0; i < 7; i++) {
+                ChartPanel.textCenter(graphics2D, wk[i], x + i * cw + cw / 2.0f, weekY, ChartPanel.body(11.5f),
+                        (i == 0 || i == 6) ? CINNABAR : MUTED);
+            }
+            int gridY = y + 56;
+            int cellH = 64;
+            LocalDate first = LocalDate.of(this.calYear, this.calMonth, 1);
+            int offset = first.getDayOfWeek().getValue() % 7;
+            int days = java.time.YearMonth.of(this.calYear, this.calMonth).lengthOfMonth();
+            LocalDate today = LocalDate.now();
+            for (int d = 1; d <= days; d++) {
+                LocalDate date = LocalDate.of(this.calYear, this.calMonth, d);
+                int cellIndex = offset + d - 1;
+                int col = cellIndex % 7;
+                int row = cellIndex / 7;
+                int cx = x + col * cw;
+                int cy = gridY + row * cellH;
+                boolean sel = date.equals(this.calSelected);
+                boolean isToday = date.equals(today);
+                this.registerOverlay("calD" + date.format(DateTimeFormatter.BASIC_ISO_DATE), cx, cy, cw - 4, cellH - 4);
+                if (sel) {
+                    graphics2D.setColor(new Color(178, 58, 47, 18));
+                    graphics2D.fillRoundRect(cx, cy, cw - 4, cellH - 4, 8, 8);
+                    graphics2D.setColor(new Color(178, 58, 47, 180));
+                    graphics2D.setStroke(new BasicStroke(1.5f));
+                } else if (isToday) {
+                    graphics2D.setColor(new Color(168, 130, 70, 16));
+                    graphics2D.fillRoundRect(cx, cy, cw - 4, cellH - 4, 8, 8);
+                    graphics2D.setColor(new Color(168, 130, 70, 160));
+                    graphics2D.setStroke(new BasicStroke(1.0f));
+                } else {
+                    graphics2D.setStroke(new BasicStroke(1.0f));
+                }
+                if (sel || isToday) {
+                    graphics2D.drawRoundRect(cx, cy, cw - 4, cellH - 4, 8, 8);
+                }
+                boolean weekend = col == 0 || col == 6;
+                ChartPanel.textCenter(graphics2D, String.valueOf(d), cx + (cw - 4) / 2.0f, cy + 23,
+                        ChartPanel.display(16.0f), weekend ? CINNABAR : INK);
+                LiuYaoCalendar.Lunar lunar = LiuYaoCalendar.solarToLunar(date);
+                ChartPanel.textCenter(graphics2D, lunar.term != null ? lunar.term : lunar.dayName,
+                        cx + (cw - 4) / 2.0f, cy + 40, ChartPanel.body(9.5f), lunar.term != null ? GOLD : MUTED);
+                LiuYaoCore.FourPillars dayPillars = LiuYaoCore.FourPillars.of(date.atTime(12, 0));
+                ChartPanel.textCenter(graphics2D, dayPillars.day.text(), cx + (cw - 4) / 2.0f, cy + 56,
+                        ChartPanel.body(9.0f), MUTED);
+            }
+            LocalDate sel = this.calSelected == null ? LocalDate.now() : this.calSelected;
+            LiuYaoCalendar.Lunar sl = LiuYaoCalendar.solarToLunar(sel);
+            LiuYaoCore.FourPillars sp = LiuYaoCore.FourPillars.of(sel.atTime(12, 0));
+            int jc = LiuYaoCalendar.jianchuIndex(sp.month.branch, sp.day.branch);
+            String wd = "星期" + wk[sel.getDayOfWeek().getValue() % 7];
+            int dy = gridY + 6 * cellH + 28;
+            ChartPanel.text(graphics2D, sel.getYear() + "年" + sel.getMonthValue() + "月" + sel.getDayOfMonth() + "日 "
+                    + wd + " · 农历 " + sl.monthName + sl.dayName, x, dy, ChartPanel.body(13.0f), INK);
+            dy += 28;
+            ChartPanel.text(graphics2D, "干支 " + sp.year.text() + "年 " + sp.month.text() + "月 " + sp.day.text()
+                    + "日 · 生肖" + LiuYaoCalendar.ANIMALS[sp.year.branch % 12], x, dy, ChartPanel.body(11.5f), MUTED);
+            dy += 26;
+            ChartPanel.text(graphics2D, "建除 " + LiuYaoCalendar.JIANCHU[jc] + "日（"
+                    + (LiuYaoCalendar.isHuangDao(jc) ? "黄道日" : "黑道日") + "） · 冲"
+                    + LiuYaoCalendar.chongAnimal(sp.day.branch) + " · 煞" + LiuYaoCalendar.shaFang(sp.day.branch),
+                    x, dy, ChartPanel.body(11.5f), MUTED);
+            dy += 30;
+            for (String line : ChartPanel.wrap(graphics2D, "宜：" + LiuYaoCalendar.JIANCHU_YI[jc],
+                    (float) innerW, ChartPanel.body(11.5f))) {
+                ChartPanel.text(graphics2D, line, x, dy, ChartPanel.body(11.5f), new Color(63, 111, 78));
+                dy += 22;
+            }
+            for (String line : ChartPanel.wrap(graphics2D, "忌：" + LiuYaoCalendar.JIANCHU_JI[jc],
+                    (float) innerW, ChartPanel.body(11.5f))) {
+                ChartPanel.text(graphics2D, line, x, dy, ChartPanel.body(11.5f), CINNABAR);
+                dy += 22;
+            }
+            int by = rectangle.y + rectangle.height - 64;
+            this.overlayButton(graphics2D, "calUse", x, by, 120, 40, "用此日", null, true);
+            this.overlayButton(graphics2D, "calToday", x + 136, by, 96, 40, "今天", null, false);
+            this.overlayButton(graphics2D, "calClose", rectangle.x + rectangle.width - 160, by, 116, 40, "关闭", null, false);
+        }
         // ── 设置（显示设置移到顶部入口）──────────────────────────────────
         private void drawSettingsOverlay(Graphics2D graphics2D, Rectangle rectangle) {
             this.overlayTitle(graphics2D, rectangle, "设置", "显示与标注");
             int n = rectangle.x + 40;
             int w = rectangle.width - 80;
-            int n2 = rectangle.y + 110;
-            this.overlaySwitch(graphics2D, "setFu", n, n2, w, "显示伏神", this.showFu);
-            this.overlaySwitch(graphics2D, "setKong", n, n2 + 34, w, "标注旬空", this.showKong);
-            this.overlaySwitch(graphics2D, "setDay", n, n2 + 68, w, "标注日冲", this.showDayClash);
-            this.overlaySwitch(graphics2D, "setPo", n, n2 + 102, w, "标注月破", this.showPo);
-            this.overlaySwitch(graphics2D, "setTomb", n, n2 + 136, w, "标注入墓", this.showTomb);
-            this.overlaySwitch(graphics2D, "setNote", n, n2 + 170, w, "断卦注解", this.showNotes);
-            this.overlaySwitch(graphics2D, "setTombMonth", n, n2 + 204, w, "月墓成立", this.tombMonthOn);
-            this.overlaySwitch(graphics2D, "setShenSha", n, n2 + 238, w, "显示神煞", this.showShenSha);
-            this.overlaySwitch(graphics2D, "setRiYueHai", n, n2 + 272, w, "日月害", this.showRiYueHai);
-            this.overlaySwitch(graphics2D, "setFuFanYin", n, n2 + 306, w, "伏反吟（卦变）", this.showFuFanYin);
-            this.overlaySwitch(graphics2D, "setDetailMode", n, n2 + 340, w,
-                    "详解：" + (this.detailMode == 0 ? "飞伏同页" : "飞伏分页"), this.detailMode == 0);
-            this.overlaySwitch(graphics2D, "setAutoUpdate", n, n2 + 374, w, "启动时自动检查更新", this.autoUpdate);
-            this.overlaySwitch(graphics2D, "setChartOnly", n, n2 + 408, w,
-                    "仅排盘（不填档案 / 不强制姓名问题 / 禁止表格导出）", this.chartOnly);
-            int n3 = rectangle.y + 580;
+            int listTop = rectangle.y + 110;
+            String[] ids = {"setFu", "setKong", "setDay", "setPo", "setTomb", "setNote", "setTombMonth",
+                    "setShenSha", "setRiYueHai", "setFuFanYin", "setSanHe", "setDetailMode", "setAutoUpdate", "setChartOnly"};
+            String[] labels = {"显示伏神", "标注旬空", "标注日冲", "标注月破", "标注入墓", "断卦注解", "月墓成立",
+                    "显示神煞", "日月害", "伏反吟（卦变）", "三合局",
+                    "详解：" + (this.detailMode == 0 ? "飞伏同页" : "飞伏分页"),
+                    "启动时自动检查更新", "仅排盘（不填档案 / 不强制姓名问题 / 禁止表格导出）"};
+            boolean[] states = {this.showFu, this.showKong, this.showDayClash, this.showPo, this.showTomb, this.showNotes,
+                    this.tombMonthOn, this.showShenSha, this.showRiYueHai, this.showFuFanYin, this.showSanHe,
+                    this.detailMode == 0, this.autoUpdate, this.chartOnly};
+            int total = ids.length;
+            this.settingsScroll = Math.max(0, Math.min(Math.max(0, total - SETTINGS_VISIBLE), this.settingsScroll));
+            for (int r = 0; r < SETTINGS_VISIBLE; r++) {
+                int idx = this.settingsScroll + r;
+                if (idx >= total) {
+                    break;
+                }
+                this.overlaySwitch(graphics2D, ids[idx], n, listTop + r * 34, w, labels[idx], states[idx]);
+            }
+            this.drawOverlayScrollBar(graphics2D, 4, rectangle.x + rectangle.width - 34, listTop,
+                    SETTINGS_VISIBLE * 34 - 4, total, SETTINGS_VISIBLE, this.settingsScroll);
+            int n3 = rectangle.y + 410;
             ChartPanel.text(graphics2D, "日冲：旺为暗动，衰为日破", n, n3, ChartPanel.body(11.0f), FAINT);
             ChartPanel.text(graphics2D, "入墓：日墓 / 月墓", n, n3 + 20, ChartPanel.body(11.0f), FAINT);
             ChartPanel.text(graphics2D, "注解：日月刑冲合害 · 旺衰 · 动变", n, n3 + 40, ChartPanel.body(11.0f), FAINT);
@@ -2914,7 +3203,6 @@ public class LiuYaoApp {
             ChartPanel.text(graphics2D, "邮箱：whc666x@gmail.com（点击复制）", n + 205, ay, ChartPanel.body(11.0f), hm ? CINNABAR : MUTED);
             this.registerOverlay("copyMail", n + 201, ay - 16, 290, 24);
         }
-
         /** 竖列开关行（左文字 + 右滑动开关）。 */
         private void overlaySwitch(Graphics2D graphics2D, String id, int x, int y, int w, String label, boolean on) {
             int h = 32;
@@ -3245,7 +3533,7 @@ public class LiuYaoApp {
         }
 
         private int sbOverlayForKind(int kind) {
-            return kind == 1 ? 8 : (kind == 2 ? 4 : (kind == 3 ? 3 : -1));
+            return kind == 1 ? 8 : (kind == 2 ? 4 : (kind == 3 ? 3 : (kind == 4 ? 5 : (kind == 5 ? 9 : -1))));
         }
 
         private int scrollValue() {
@@ -3256,6 +3544,10 @@ public class LiuYaoApp {
                     return this.detailScroll;
                 case 3:
                     return this.historyOffset;
+                case 4:
+                    return this.settingsScroll;
+                case 5:
+                    return this.dictScroll;
                 default:
                     return 0;
             }
@@ -3279,6 +3571,18 @@ public class LiuYaoApp {
                 case 3:
                     if (this.historyOffset != value) {
                         this.historyOffset = value;
+                        this.repaint();
+                    }
+                    break;
+                case 4:
+                    if (this.settingsScroll != value) {
+                        this.settingsScroll = value;
+                        this.repaint();
+                    }
+                    break;
+                case 5:
+                    if (this.dictScroll != value) {
+                        this.dictScroll = value;
                         this.repaint();
                     }
                     break;
@@ -3558,6 +3862,12 @@ public class LiuYaoApp {
                     this.repaint();
                     return;
                 }
+                case "setSanHe": {
+                    this.showSanHe = !this.showSanHe;
+                    this.rebuildAnalysis();
+                    this.repaint();
+                    return;
+                }
                 case "openChangelog": {
                     this.openChangelog();
                     return;
@@ -3796,7 +4106,57 @@ public class LiuYaoApp {
                     this.repaint();
                     return;
                 }
+                case "calPrevY": {
+                    this.calShift(-12);
+                    this.repaint();
+                    return;
+                }
+                case "calPrevM": {
+                    this.calShift(-1);
+                    this.repaint();
+                    return;
+                }
+                case "calNextM": {
+                    this.calShift(1);
+                    this.repaint();
+                    return;
+                }
+                case "calNextY": {
+                    this.calShift(12);
+                    this.repaint();
+                    return;
+                }
+                case "calToday": {
+                    LocalDate now = LocalDate.now();
+                    this.calSelected = now;
+                    this.calYear = now.getYear();
+                    this.calMonth = now.getMonthValue();
+                    this.repaint();
+                    return;
+                }
+                case "calUse": {
+                    if (this.calSelected != null) {
+                        if (this.view == 0) {
+                            this.entryTime = LocalDateTime.of(this.calSelected, this.entryTime.toLocalTime());
+                        } else {
+                            this.setChart(LiuYaoCore.chart(LocalDateTime.of(this.calSelected, this.chart.time.toLocalTime()),
+                                    this.chart.values), false);
+                        }
+                        this.closeOverlay();
+                        this.showToast("已设为 " + this.calSelected + " 的起卦时间");
+                    }
+                    return;
+                }
                 default: {
+                    if (string.startsWith("calD")) {
+                        try {
+                            this.calSelected = LocalDate.parse(string.substring(4), DateTimeFormatter.BASIC_ISO_DATE);
+                            this.calYear = this.calSelected.getYear();
+                            this.calMonth = this.calSelected.getMonthValue();
+                            this.repaint();
+                        } catch (Exception ignored) { }
+                        return;
+                    }
                     if (string.startsWith("hx")) {
                         String[] stringArray = string.substring(2).split("_");
                         int n = Integer.parseInt(stringArray[0]);
@@ -4051,6 +4411,7 @@ public class LiuYaoApp {
             LiuYaoAux.showRiYueHai = this.showRiYueHai;
             LiuYaoAux.showFuFanYin = this.showFuFanYin;
             LiuYaoAux.tombMonthOn = this.tombMonthOn;
+            LiuYaoAux.showSanHe = this.showSanHe;
         }
 
         private void rebuildAnalysis() {
@@ -5933,6 +6294,9 @@ public class LiuYaoApp {
             graphics2D.setStroke(new BasicStroke(1.0f));
             graphics2D.drawRoundRect(n4 - n6, n5, n6, 36, 9, 9);
             ChartPanel.textCenter(graphics2D, "设 置", (float)(n4 - n6) + (float)n6 / 2.0f, n5 + 24, ChartPanel.body(12.0f), bl ? CINNABAR : INK);
+            // 顶部：辞典 / 万年历
+            this.drawHeaderButton(graphics2D, "dict", 976, 30, 90, 36, "辞 典");
+            this.drawHeaderButton(graphics2D, "calendar", 1074, 30, 90, 36, "万年历");
             // 顶部用户头像 / 登录入口（设置左侧）
             boolean avHover = "avatarMenu".equals(this.hovered);
             if (this.loggedIn) {
@@ -5962,7 +6326,7 @@ public class LiuYaoApp {
             if (this.view == 1) {
                 int n8 = 420;
                 int n9 = 24;
-                int n10 = 756;
+                int n10 = 550;
                 int n11 = 46;
                 this.register("qbar", n8, n9, n10, n11);
                 boolean bl2 = "qbar".equals(this.hovered);
@@ -5979,7 +6343,7 @@ public class LiuYaoApp {
                         ChartPanel.text(graphics2D, "点此输入占问之事（可不填）", n8 + 68, n9 + 30, ChartPanel.body(12.0f), FAINT);
                     }
                 } else if (bl3) {
-                    ChartPanel.text(graphics2D, this.ellipsis(graphics2D, this.question, 650.0f, ChartPanel.body(12.0f)), n8 + 68, n9 + 30, ChartPanel.body(12.0f), INK);
+                    ChartPanel.text(graphics2D, this.ellipsis(graphics2D, this.question, 470.0f, ChartPanel.body(12.0f)), n8 + 68, n9 + 30, ChartPanel.body(12.0f), INK);
                 }
             }
             graphics2D.setColor(new Color(178, 58, 47, 45));
@@ -6162,7 +6526,7 @@ public class LiuYaoApp {
             // 盘面：顶部占问输入框
             if (this.chartQuestionInput != null) {
                 boolean chartVisible = this.view == 1 && !overlayOpen;
-                this.placeEntryField(this.chartQuestionInput, d2, d3, d, 486, 30, 690, 38);
+                this.placeEntryField(this.chartQuestionInput, d2, d3, d, 486, 30, 484, 38);
                 this.chartQuestionInput.setVisible(chartVisible);
                 if (chartVisible) {
                     this.setComponentZOrder(this.chartQuestionInput, 0);
@@ -6728,7 +7092,7 @@ public class LiuYaoApp {
         }
 
         private void drawChartLock(Graphics2D g) {
-            int x = 1152;
+            int x = 990;
             int y = 146;
             int w = 88;
             int h = 28;
