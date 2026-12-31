@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
@@ -55,34 +55,35 @@ class Uninstall
 
         bool sameDir = loc != null
                 && string.Equals(loc.TrimEnd('\\'), dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
-        bool looksLikeInstall = File.Exists(Path.Combine(dir, AppExe));
+        bool looksLikeInstall = File.Exists(Path.Combine(dir, AppExe))
+                && File.Exists(Path.Combine(Path.Combine(dir, "app"), "liuyao.jar"));
 
-        if (!sameDir || !looksLikeInstall)
+        if (!looksLikeInstall)
         {
-            Log("这不是已注册的安装目录，未做任何修改（快捷方式、注册表、历史记录都保持原样）。");
-            if (loc != null)
-            {
-                Log("已注册的安装目录是: " + loc);
-            }
-            else
-            {
-                Log("当前用户下没有「" + AppName + "」的卸载登记。");
-            }
-            if (!looksLikeInstall)
-            {
-                Log("另外，本目录里没有 " + AppExe + "，看起来不是程序目录。");
-            }
-            Log("");
-            Log("如果你想卸载，请使用：设置 → 应用 → " + AppName + " → 卸载，");
-            Log("或运行已安装目录里的 卸载器.exe。");
+            Log("本目录里没有 " + AppExe + " / app\\liuyao.jar，看起来不是六爻排盘的程序目录，未做任何修改。");
             Finish(quiet);
             return 2;
         }
 
-        // ── 第二步：确认是正式安装，开始清理 ─────────────────────────────────
+        if (!sameDir && !quiet)
+        {
+            Log("这个目录没有登记为安装目录（可能是复制/移动出来的程序目录，或登记信息已丢失）。");
+            Log("");
+            Console.Write("仍要卸载并删除本目录吗？(Y/N) ");
+            string answer = null;
+            try { answer = Console.ReadLine(); } catch { }
+            if (answer == null || !answer.Trim().Equals("Y", StringComparison.OrdinalIgnoreCase))
+            {
+                Log("已取消卸载（未做任何修改）。");
+                Finish(false);
+                return 2;
+            }
+        }
+
+        // ── 第二步：确认是本程序目录，开始清理 ─────────────────────────────────
         try
         {
-            Log("确认是正式安装目录，开始卸载。");
+            Log(sameDir ? "确认是正式安装目录，开始卸载。" : "开始卸载本目录（未登记为安装目录，仅删除本目录自身相关内容）。");
             Log("");
 
             int killed = 0;
@@ -121,26 +122,46 @@ class Uninstall
                 catch { }
             }
 
-            try
+            if (sameDir)
             {
-                Registry.CurrentUser.DeleteSubKeyTree(RegKey, false);
-                Log("已删除卸载注册表项");
-            }
-            catch (Exception ex) { Log("删除注册表失败（可忽略）：" + ex.Message); }
-
-            try
-            {
-                string dataDir = Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".liuyao");
-                if (Directory.Exists(dataDir))
+                try
                 {
-                    Directory.Delete(dataDir, true);
-                    Log("已删除历史记录: " + dataDir);
+                    Registry.CurrentUser.DeleteSubKeyTree(RegKey, false);
+                    Log("已删除卸载注册表项");
+                }
+                catch (Exception ex) { Log("删除注册表失败（可忽略）：" + ex.Message); }
+            }
+            try
+            {
+                string appKey = @"Software\Classes\Applications\六爻排盘.exe";
+                using (RegistryKey ck = Registry.CurrentUser.OpenSubKey(appKey + @"\shell\open\command"))
+                {
+                    string cmdv = ck == null ? null : ck.GetValue(null) as string;
+                    if (cmdv != null && cmdv.IndexOf(dir, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        Registry.CurrentUser.DeleteSubKeyTree(appKey, false);
+                        Log("已删除「打开方式」注册");
+                    }
                 }
             }
-            catch (Exception ex)
+            catch { }
+
+            if (sameDir)
             {
-                Log("删除历史记录失败（可手动删除 %USERPROFILE%\\.liuyao）：" + ex.Message);
+                try
+                {
+                    string dataDir = Path.Combine(
+                            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".liuyao");
+                    if (Directory.Exists(dataDir))
+                    {
+                        Directory.Delete(dataDir, true);
+                        Log("已删除历史记录: " + dataDir);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log("删除历史记录失败（可手动删除 %USERPROFILE%\\.liuyao）：" + ex.Message);
+                }
             }
 
             Log("");
