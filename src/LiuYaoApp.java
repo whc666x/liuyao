@@ -70,7 +70,7 @@ import javax.swing.UIManager;
 
 public class LiuYaoApp {
     /** 版本号：每次修改递增末位（v0.0.N），显示在标题下方。 */
-    public static final String VERSION = "v0.0.34";
+    public static final String VERSION = "v0.0.35";
     static final int DESIGN_W = 1440;
     static final int DESIGN_H = 960;
     static final int[] SAMPLE_CAST = new int[]{6, 7, 7, 7, 7, 7};
@@ -150,6 +150,7 @@ public class LiuYaoApp {
             double d = LiuYaoApp.guiScale();
             ChartPanel chartPanel = new ChartPanel(chart, true, true, true, true, true, true);
             chartPanel.yongPos = yongPos;
+            chartPanel.syncAuxFlags();
             chartPanel.analysis = new LiuYaoAux.Analysis(chart, yongPos);
             chartPanel.question = options.question == null ? "" : options.question;
             chartPanel.view = Boolean.getBoolean("liuyao.chart") || System.getProperty("liuyao.demo") != null ? 1 : 0;
@@ -171,10 +172,11 @@ public class LiuYaoApp {
             jFrame.setContentPane(chartPanel);
             jFrame.pack();
             jFrame.setResizable(true);
-            jFrame.setMinimumSize(new Dimension(1124, 750));
+            jFrame.setMinimumSize(new Dimension(1368, 912));
             jFrame.setLocationRelativeTo(null);
             if (Boolean.getBoolean("liuyao.ontop")) { jFrame.setAlwaysOnTop(true); }
             chartPanel.ensureLocalServer();
+            chartPanel.registerOpenWith();
             jFrame.setVisible(true);
             try {
 
@@ -218,6 +220,10 @@ public class LiuYaoApp {
                 try {
                     chartPanel.checkUpdate(false);
                 } catch (Exception ignored) { }
+            }
+            if (options.openFile != null) {
+                final java.io.File openFile = new java.io.File(options.openFile);
+                javax.swing.SwingUtilities.invokeLater(() -> chartPanel.openExportedFile(openFile));
             }
             String string = System.getProperty("liuyao.demo");
             if (string != null) {
@@ -734,6 +740,7 @@ public class LiuYaoApp {
         String yong;
         int yongRel = -1;
         boolean help;
+        String openFile;
 
         Options() {
         }
@@ -795,6 +802,10 @@ public class LiuYaoApp {
                         continue block17;
                     }
                     default: {
+                        if (!string.startsWith("-") && new java.io.File(string).isFile()) {
+                            options.openFile = string;
+                            continue block17;
+                        }
                         throw new IllegalArgumentException("未知参数: " + string + "（用 --help 查看用法）");
                     }
                 }
@@ -876,6 +887,9 @@ public class LiuYaoApp {
         private int sbMaxScroll = 0;
         private int sbPage = 1;
         private boolean sbDragging = false;
+        private int dragScrollOverlay = 0;
+        private int dragScrollLastY = 0;
+        private int dragScrollAccum = 0;
         private int sbGrabOffset = 0;
         private int pressX;
         private int pressY;
@@ -884,6 +898,9 @@ public class LiuYaoApp {
         private int yongPos;
         private boolean showNotes = true;
         private boolean showShenSha = false;
+        private boolean showRiYueHai = false;
+        private boolean showFuFanYin = true;
+        private boolean chartLocked = true;
         private int overlay;
         private int detailPos = 1;
         private java.util.List<LiuYaoHistory.Entry> history;
@@ -1004,6 +1021,7 @@ public class LiuYaoApp {
             this.showPo = bl4;
             this.showDayClash = bl5;
             this.showTomb = bl6;
+            this.syncAuxFlags();
             this.analysis = new LiuYaoAux.Analysis(chart, this.yongPos, this.yongFu);
             this.setOpaque(true);
             this.setBackground(PAPER);
@@ -1185,6 +1203,11 @@ public class LiuYaoApp {
                             ChartPanel.this.sbGrabOffset = sp.y - ChartPanel.this.sbThumbY;
                             return;
                         }
+                        if (ChartPanel.this.overlay == 8 || ChartPanel.this.overlay == 4 || ChartPanel.this.overlay == 3) {
+                            ChartPanel.this.dragScrollOverlay = ChartPanel.this.overlay;
+                            ChartPanel.this.dragScrollLastY = sp.y;
+                            ChartPanel.this.dragScrollAccum = 0;
+                        }
                     }
                     if (!pickerOpen || !SwingUtilities.isLeftMouseButton(mouseEvent)) {
                         return;
@@ -1202,6 +1225,8 @@ public class LiuYaoApp {
                 public void mouseReleased(MouseEvent mouseEvent) {
                     dragColumn = -1;
                     dragAccum = 0;
+                    ChartPanel.this.dragScrollOverlay = 0;
+                    ChartPanel.this.dragScrollAccum = 0;
                     if (ChartPanel.this.sbDragging) {
                         ChartPanel.this.sbDragging = false;
                         ChartPanel.this.repaint();
@@ -1213,6 +1238,8 @@ public class LiuYaoApp {
                     hovered = null;
                     dragColumn = -1;
                     dragAccum = 0;
+                    ChartPanel.this.dragScrollOverlay = 0;
+                    ChartPanel.this.dragScrollAccum = 0;
                     ChartPanel.this.setCursor(Cursor.getDefaultCursor());
                     ChartPanel.this.repaint();
                 }
@@ -1246,6 +1273,22 @@ public class LiuYaoApp {
                         int val = (int)Math.round((double)(ty - ChartPanel.this.sbTrackY)
                                 * ChartPanel.this.sbMaxScroll / range);
                         ChartPanel.this.setScrollValue(val);
+                        mouseEvent.consume();
+                        return;
+                    }
+                    if (ChartPanel.this.dragScrollOverlay != 0) {
+                        Point dp = ChartPanel.this.designPoint(mouseEvent);
+                        ChartPanel.this.dragScrollAccum += dp.y - ChartPanel.this.dragScrollLastY;
+                        ChartPanel.this.dragScrollLastY = dp.y;
+                        int step = ChartPanel.this.dragScrollOverlay == 3 ? 56 : 24;
+                        while (ChartPanel.this.dragScrollAccum <= -step) {
+                            ChartPanel.this.dragScrollBy(ChartPanel.this.dragScrollOverlay, 1);
+                            ChartPanel.this.dragScrollAccum += step;
+                        }
+                        while (ChartPanel.this.dragScrollAccum >= step) {
+                            ChartPanel.this.dragScrollBy(ChartPanel.this.dragScrollOverlay, -1);
+                            ChartPanel.this.dragScrollAccum -= step;
+                        }
                         mouseEvent.consume();
                         return;
                     }
@@ -1313,6 +1356,19 @@ public class LiuYaoApp {
             });
         }
 
+        /** 通用拖动滚动：1=更新日志，2=详解，3=历史。dir 正数向下滚动。 */
+        private void dragScrollBy(int kind, int dir) {
+            if (kind == 8) {
+                this.changelogScroll = Math.max(0, this.changelogScroll + dir);
+            } else if (kind == 4) {
+                this.detailScroll = Math.max(0, this.detailScroll + dir);
+            } else if (kind == 3) {
+                int total = this.history == null ? 0 : this.history.size();
+                this.historyOffset = Math.max(0, Math.min(Math.max(0, total - 9), this.historyOffset + dir));
+            }
+            this.repaint();
+        }
+
         private Point designPoint(MouseEvent mouseEvent) {
             double d = Math.min((double)this.getWidth() / 1440.0, (double)this.getHeight() / 960.0);
             double d2 = ((double)this.getWidth() - 1440.0 * d) / 2.0;
@@ -1366,6 +1422,18 @@ public class LiuYaoApp {
                     } else {
                         this.showAuthDialog(false);
                     }
+                    break;
+                }
+                case "chartLock": {
+                    if (this.chartLocked) {
+                        this.chartLocked = false;
+                        this.showToast("已解锁：点击任一爻修改爻象，改完再点锁定重排");
+                    } else {
+                        this.chartLocked = true;
+                        this.setChart(LiuYaoCore.chart(this.chart.time, this.chart.values), false);
+                        this.showToast("已锁定并重排");
+                    }
+                    this.repaint();
                     break;
                 }
                 case "comment": {
@@ -1509,10 +1577,15 @@ public class LiuYaoApp {
                         this.male = Integer.parseInt(string.substring(8)) == 0;
                         this.repaint();
                     } else if (string.startsWith("row")) {
-                        this.detailPos = Integer.parseInt(string.substring(3));
-                        this.detailSide = (this.yongFu && this.yongPos == this.detailPos) ? 1 : 0;
-                        this.detailScroll = 0;
-                        this.openOverlay(4);
+                        int idx = Integer.parseInt(string.substring(3));
+                        if (!this.chartLocked) {
+                            this.editLineValue(idx);
+                        } else {
+                            this.detailPos = idx;
+                            this.detailSide = (this.yongFu && this.yongPos == this.detailPos) ? 1 : 0;
+                            this.detailScroll = 0;
+                            this.openOverlay(4);
+                        }
                     }
                     break;
                 }
@@ -1524,6 +1597,7 @@ public class LiuYaoApp {
         // ══════════════════════════════════════════════════════════════════
         private void setChart(LiuYaoCore.Chart chart, boolean record) {
             this.chart = chart;
+            this.syncAuxFlags();
             this.analysis = new LiuYaoAux.Analysis(chart, this.yongPos, this.yongFu);
             if (record) {
                 LiuYaoHistory.Entry archive = new LiuYaoHistory.Entry();
@@ -1543,6 +1617,7 @@ public class LiuYaoApp {
         private void setYongPos(int n) {
             this.yongFu = false;
             this.yongPos = Math.max(0, Math.min(6, n));
+            this.syncAuxFlags();
             this.analysis = new LiuYaoAux.Analysis(this.chart, this.yongPos, this.yongFu);
             this.repaint();
         }
@@ -1591,7 +1666,7 @@ public class LiuYaoApp {
                     return new Rectangle(340, 168, 760, 584);
                 }
                 case 5: {
-                    return new Rectangle(440, 60, 560, 820);
+                    return new Rectangle(440, 20, 560, 900);
                 }
                 case 6: {
                     return new Rectangle(300, 56, 840, 848);
@@ -1911,10 +1986,103 @@ public class LiuYaoApp {
         private static final class Rec {
             LocalDateTime time;
             String code;      // 含用神位码，如 5166c
+            int[] values;     // 历史摘要格式解析出的六爻值
             String name = "";
             String gender = "";
             String question = "";
             String comment = "";
+        }
+
+        /** 卦名 → 64 卦 bits（找不到返回 -1）。 */
+        private static int hexBitsByName(String name) {
+            for (int upper = 0; upper < 8; upper++) {
+                for (int lower = 0; lower < 8; lower++) {
+                    if (LiuYaoCore.NAME_BY_BITS[upper][lower] != null
+                            && LiuYaoCore.NAME_BY_BITS[upper][lower].equals(name)) {
+                        return (upper << 3) | lower;
+                    }
+                }
+            }
+            return -1;
+        }
+
+        /** 动爻名（初九、六二、上六…）→ 0..5；非法返回 -1。 */
+        private static int movingIndexOf(String label) {
+            String s = label.trim();
+            if (s.startsWith("初")) {
+                return 0;
+            }
+            if (s.startsWith("上")) {
+                return 5;
+            }
+            if (s.endsWith("二")) {
+                return 1;
+            }
+            if (s.endsWith("三")) {
+                return 2;
+            }
+            if (s.endsWith("四")) {
+                return 3;
+            }
+            if (s.endsWith("五")) {
+                return 4;
+            }
+            return -1;
+        }
+
+        private static final java.util.regex.Pattern HISTORY_LINE_PATTERN = java.util.regex.Pattern.compile(
+                "^[-*]\\s*(\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}[ T]\\d{1,2}:\\d{2})[\\s\\u3000]+([\\u4e00-\\u9fa5]{2,5})"
+                        + "(?:[\\s\\u3000]*→[\\s\\u3000]*([\\u4e00-\\u9fa5]{2,5}))?[\\s\\u3000]+动[：:]\\s*([^\\s\\u3000]+)\\s*$");
+
+        /** 解析历史导出 .md（- 时间　本卦 → 变卦　动：xx）。 */
+        private static java.util.List<Rec> parseHistoryMd(String text, java.util.List<String> errors) {
+            java.util.List<Rec> out = new java.util.ArrayList<>();
+            for (String line : text.split("\\r?\\n")) {
+                String s = line.trim();
+                if (!s.startsWith("-") && !s.startsWith("*")) {
+                    continue;
+                }
+                java.util.regex.Matcher m = HISTORY_LINE_PATTERN.matcher(s);
+                if (!m.matches()) {
+                    continue;
+                }
+                int bits = hexBitsByName(m.group(2));
+                if (bits < 0) {
+                    errors.add("未知卦名: " + m.group(2));
+                    continue;
+                }
+                boolean[] moving = new boolean[6];
+                String mov = m.group(4) == null ? "" : m.group(4).trim();
+                if (!mov.isEmpty() && !"无".equals(mov)) {
+                    for (String part : mov.split("[、,，]")) {
+                        if (part.trim().isEmpty()) {
+                            continue;
+                        }
+                        int idx = movingIndexOf(part);
+                        if (idx < 0) {
+                            errors.add("动爻格式不对: " + part);
+                        } else {
+                            moving[idx] = true;
+                        }
+                    }
+                }
+                int[] values = new int[6];
+                for (int i = 0; i < 6; i++) {
+                    boolean yang = ((bits >> i) & 1) == 1;
+                    values[i] = moving[i] ? (yang ? 9 : 6) : (yang ? 7 : 8);
+                }
+                Rec r = new Rec();
+                r.values = values;
+                try {
+                    r.time = LocalDateTime.parse(m.group(1).replace('/', '-').replace('T', ' '),
+                            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
+                } catch (Exception ex) {
+                    errors.add("时间格式不对: " + m.group(1));
+                    continue;
+                }
+                out.add(r);
+            }
+            return out;
         }
 
         private static final java.util.regex.Pattern LINE_PATTERN =
@@ -2016,13 +2184,31 @@ public class LiuYaoApp {
             if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
                 return;
             }
-            java.io.File file = chooser.getSelectedFile();
-            if (file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".xlsx")) {
+            this.importFile(chooser.getSelectedFile(), false);
+        }
+
+        /** 文件关联 / 命令行打开：文本文件必须含校验码，否则拒绝。 */
+        private void openExportedFile(java.io.File file) {
+            if (file == null || !file.isFile()) {
+                this.msgWarn("打开失败", "文件不存在。");
+                return;
+            }
+            this.importFile(file, true);
+        }
+
+        /** 导入文件；requireChecksum=true 时文本文件必须含 校验=（用于文件关联打开）。 */
+        private void importFile(java.io.File file, boolean requireChecksum) {
+            String name = file.getName().toLowerCase(Locale.ROOT);
+            if (name.endsWith(".xlsx")) {
                 this.importXlsx(file);
                 return;
             }
             try {
                 String text = new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+                if (requireChecksum && !text.contains("校验=")) {
+                    this.msgWarn("打开失败", "这个文件没有校验码，不是「六爻排盘」导出的记录：\n" + file.getName());
+                    return;
+                }
                 java.util.List<String> errors = new java.util.ArrayList<>();
                 java.util.List<Rec> recs = new java.util.ArrayList<>();
                 if (text.contains("【记录】")) {
@@ -2032,13 +2218,21 @@ public class LiuYaoApp {
                     recs.addAll(parseCodeLines(text, errors));
                 }
                 if (recs.isEmpty()) {
-                    this.msgWarn("导入失败", "没有找到可导入的记录。" + (errors.isEmpty() ? "" : "\\n" + String.join("\\n", errors.subList(0, Math.min(6, errors.size())))));
+                    recs.addAll(parseHistoryMd(text, errors));
+                }
+                if (recs.isEmpty()) {
+                    this.msgWarn("导入失败", "没有找到可导入的记录。" + (errors.isEmpty() ? ""
+                            : "\n" + String.join("\n", errors.subList(0, Math.min(6, errors.size())))));
                     return;
                 }
                 if (recs.size() == 1) {
                     Rec r = recs.get(0);
-                    int[] values = LiuYaoCore.valuesOfChartCode(r.code);
-                    this.yongPos = values[6];
+                    int[] values = r.values != null ? r.values : LiuYaoCore.valuesOfChartCode(r.code);
+                    if (values == null) {
+                        this.msgWarn("导入失败", "记录格式不正确（缺少六爻数据）。");
+                        return;
+                    }
+                    this.yongPos = values.length > 6 ? values[6] : 0;
                     this.question = r.question;
                     this.hostName = r.name;
                     this.male = !"女".equals(r.gender);
@@ -2047,7 +2241,9 @@ public class LiuYaoApp {
                     this.commentSaved = r.comment;
                     this.commentDirty = false;
                     this.view = 1;
-                    this.setChart(LiuYaoCore.chart(r.time, new int[]{values[0], values[1], values[2], values[3], values[4], values[5]}), false);
+                    this.chartLocked = true;
+                    this.setChart(LiuYaoCore.chart(r.time,
+                            new int[]{values[0], values[1], values[2], values[3], values[4], values[5]}), false);
                     this.sample = false;
                     this.closeOverlay();
                     this.layoutEntryInputs();
@@ -2059,19 +2255,23 @@ public class LiuYaoApp {
                 }
                 int added = 0;
                 for (Rec r : recs) {
-                    int[] values = LiuYaoCore.valuesOfChartCode(r.code);
+                    int[] values = r.values != null ? r.values : LiuYaoCore.valuesOfChartCode(r.code);
+                    if (values == null) {
+                        continue;
+                    }
+                    int yp = values.length > 6 ? values[6] : 0;
                     LiuYaoCore.Chart c = LiuYaoCore.chart(r.time,
                             new int[]{values[0], values[1], values[2], values[3], values[4], values[5]});
-                    this.history = LiuYaoHistory.record(c, this.history, r.question, r.name, r.gender, values[6], r.comment);
+                    this.history = LiuYaoHistory.record(c, this.history, r.question, r.name, r.gender, yp, r.comment);
                     added++;
                 }
                 LiuYaoHistory.save(this.history);
                 this.showToast("已导入 " + added + " 条到历史记录");
+                this.repaint();
             } catch (Exception ex) {
                 this.msgError("导入失败", "导入失败：" + ex.getMessage());
             }
         }
-
         /** 导入简道云 / 本应用导出的 xlsx（表格1 列），自动合并 姓+名。 */
         private void importXlsx(java.io.File file) {
             try {
@@ -2208,6 +2408,7 @@ public class LiuYaoApp {
             this.verified = entry.verified == null || entry.verified.isEmpty() ? "未知" : entry.verified;
             this.archiveReady = true;
             this.view = 1;
+            this.chartLocked = true;
             this.setChart(LiuYaoCore.chart(entry.time(), entry.values), false);
             this.sample = false;
             if (this.chartQuestionInput != null) {
@@ -2537,6 +2738,7 @@ public class LiuYaoApp {
                             ? dir.getParentFile() : dir;
                 } catch (Exception ignored) { }
                 java.io.File[] candidates = new java.io.File[]{
+                        new java.io.File(LiuYaoHistory.home(), "更新日志.txt"),
                         base == null ? null : new java.io.File(base, "更新日志.txt"),
                         base == null ? null : new java.io.File(new java.io.File(base, "docs"), "更新日志.txt"),
                         new java.io.File("更新日志.txt"),
@@ -2558,6 +2760,7 @@ public class LiuYaoApp {
         }
 
         private void openChangelog() {
+            this.changelog = null;
             this.loadChangelog();
             this.changelogScroll = 0;
             this.openOverlay(8);
@@ -2680,19 +2883,21 @@ public class LiuYaoApp {
             int w = rectangle.width - 80;
             int n2 = rectangle.y + 110;
             this.overlaySwitch(graphics2D, "setFu", n, n2, w, "显示伏神", this.showFu);
-            this.overlaySwitch(graphics2D, "setKong", n, n2 + 36, w, "标注旬空", this.showKong);
-            this.overlaySwitch(graphics2D, "setDay", n, n2 + 72, w, "标注日冲", this.showDayClash);
-            this.overlaySwitch(graphics2D, "setPo", n, n2 + 108, w, "标注月破", this.showPo);
-            this.overlaySwitch(graphics2D, "setTomb", n, n2 + 144, w, "标注入墓", this.showTomb);
-            this.overlaySwitch(graphics2D, "setNote", n, n2 + 180, w, "断卦注解", this.showNotes);
-            this.overlaySwitch(graphics2D, "setTombMonth", n, n2 + 216, w, "月墓成立", this.tombMonthOn);
-            this.overlaySwitch(graphics2D, "setShenSha", n, n2 + 252, w, "显示神煞", this.showShenSha);
-            this.overlaySwitch(graphics2D, "setDetailMode", n, n2 + 288, w,
+            this.overlaySwitch(graphics2D, "setKong", n, n2 + 34, w, "标注旬空", this.showKong);
+            this.overlaySwitch(graphics2D, "setDay", n, n2 + 68, w, "标注日冲", this.showDayClash);
+            this.overlaySwitch(graphics2D, "setPo", n, n2 + 102, w, "标注月破", this.showPo);
+            this.overlaySwitch(graphics2D, "setTomb", n, n2 + 136, w, "标注入墓", this.showTomb);
+            this.overlaySwitch(graphics2D, "setNote", n, n2 + 170, w, "断卦注解", this.showNotes);
+            this.overlaySwitch(graphics2D, "setTombMonth", n, n2 + 204, w, "月墓成立", this.tombMonthOn);
+            this.overlaySwitch(graphics2D, "setShenSha", n, n2 + 238, w, "显示神煞", this.showShenSha);
+            this.overlaySwitch(graphics2D, "setRiYueHai", n, n2 + 272, w, "日月害", this.showRiYueHai);
+            this.overlaySwitch(graphics2D, "setFuFanYin", n, n2 + 306, w, "伏反吟（卦变）", this.showFuFanYin);
+            this.overlaySwitch(graphics2D, "setDetailMode", n, n2 + 340, w,
                     "详解：" + (this.detailMode == 0 ? "飞伏同页" : "飞伏分页"), this.detailMode == 0);
-            this.overlaySwitch(graphics2D, "setAutoUpdate", n, n2 + 324, w, "启动时自动检查更新", this.autoUpdate);
-            this.overlaySwitch(graphics2D, "setChartOnly", n, n2 + 360, w,
+            this.overlaySwitch(graphics2D, "setAutoUpdate", n, n2 + 374, w, "启动时自动检查更新", this.autoUpdate);
+            this.overlaySwitch(graphics2D, "setChartOnly", n, n2 + 408, w,
                     "仅排盘（不填档案 / 不强制姓名问题 / 禁止表格导出）", this.chartOnly);
-            int n3 = rectangle.y + 550;
+            int n3 = rectangle.y + 580;
             ChartPanel.text(graphics2D, "日冲：旺为暗动，衰为日破", n, n3, ChartPanel.body(11.0f), FAINT);
             ChartPanel.text(graphics2D, "入墓：日墓 / 月墓", n, n3 + 20, ChartPanel.body(11.0f), FAINT);
             ChartPanel.text(graphics2D, "注解：日月刑冲合害 · 旺衰 · 动变", n, n3 + 40, ChartPanel.body(11.0f), FAINT);
@@ -3337,6 +3542,19 @@ public class LiuYaoApp {
                 }
                 case "setTombMonth": {
                     this.tombMonthOn = !this.tombMonthOn;
+                    this.rebuildAnalysis();
+                    this.repaint();
+                    return;
+                }
+                case "setRiYueHai": {
+                    this.showRiYueHai = !this.showRiYueHai;
+                    this.rebuildAnalysis();
+                    this.repaint();
+                    return;
+                }
+                case "setFuFanYin": {
+                    this.showFuFanYin = !this.showFuFanYin;
+                    this.rebuildAnalysis();
                     this.repaint();
                     return;
                 }
@@ -3372,6 +3590,18 @@ public class LiuYaoApp {
                 }
                 case "setShenSha": {
                     this.showShenSha = !this.showShenSha;
+                    this.repaint();
+                    return;
+                }
+                case "chartLock": {
+                    if (this.chartLocked) {
+                        this.chartLocked = false;
+                        this.showToast("已解锁：点击任一爻修改爻象，改完再点锁定重排");
+                    } else {
+                        this.chartLocked = true;
+                        this.setChart(LiuYaoCore.chart(this.chart.time, this.chart.values), false);
+                        this.showToast("已锁定并重排");
+                    }
                     this.repaint();
                     return;
                 }
@@ -3561,7 +3791,8 @@ public class LiuYaoApp {
                         this.yongPos = this.detailPos;
                         this.yongFu = true;
                     }
-                    this.analysis = new LiuYaoAux.Analysis(this.chart, this.yongPos, this.yongFu);
+                    this.syncAuxFlags();
+            this.analysis = new LiuYaoAux.Analysis(this.chart, this.yongPos, this.yongFu);
                     this.repaint();
                     return;
                 }
@@ -3740,6 +3971,7 @@ public class LiuYaoApp {
             this.pendingYongPos = 0;
             this.yongFu = false;
             this.view = 1;
+            this.chartLocked = true;
             this.entryError = "";
             this.onlineValues = null;
             this.onlineCount = 0;
@@ -3814,6 +4046,21 @@ public class LiuYaoApp {
             }
         }
 
+        /** 把界面选项同步到断卦辅助层。 */
+        private void syncAuxFlags() {
+            LiuYaoAux.showRiYueHai = this.showRiYueHai;
+            LiuYaoAux.showFuFanYin = this.showFuFanYin;
+            LiuYaoAux.tombMonthOn = this.tombMonthOn;
+        }
+
+        private void rebuildAnalysis() {
+            this.syncAuxFlags();
+            if (this.chart != null) {
+                this.syncAuxFlags();
+            this.analysis = new LiuYaoAux.Analysis(this.chart, this.yongPos, this.yongFu);
+            }
+        }
+
         /** 应用所在目录（解压/安装目录，含 exe、app、runtime、server）。 */
         private java.io.File appDir() {
             String ap = System.getProperty("jpackage.app-path", "");
@@ -3828,6 +4075,40 @@ public class LiuYaoApp {
                 return new java.io.File(override).getAbsoluteFile();
             }
             return new java.io.File(System.getProperty("user.dir", ".")).getAbsoluteFile();
+        }
+
+        /** 把本程序加入 .md/.txt/.html/.xlsx 的「打开方式」列表（HKCU，不改默认）。 */
+        private void registerOpenWith() {
+            try {
+                java.io.File exe = new java.io.File(this.appDir(), "六爻排盘.exe");
+                if (!exe.isFile()) {
+                    return;
+                }
+                String key = "HKCU\\Software\\Classes\\Applications\\六爻排盘.exe";
+                String cmd = "\"" + exe.getAbsolutePath() + "\" \"%1\"";
+                this.regAdd(key, "/ve", "/d", "六爻排盘", "/f");
+                this.regAdd(key, "/v", "FriendlyAppName", "/d", "六爻排盘", "/f");
+                for (String ext : new String[]{".md", ".txt", ".html", ".htm", ".xlsx"}) {
+                    this.regAdd(key + "\\SupportedTypes", "/v", ext, "/d", "", "/f");
+                }
+                this.regAdd(key + "\\shell\\open\\command", "/ve", "/d", cmd, "/f");
+            } catch (Exception ignored) { }
+        }
+
+        private void regAdd(String key, String... tail) {
+            try {
+                java.util.List<String> cmd = new java.util.ArrayList<>();
+                cmd.add("reg");
+                cmd.add("add");
+                cmd.add(key);
+                for (String s : tail) {
+                    cmd.add(s);
+                }
+                ProcessBuilder pb = new ProcessBuilder(cmd);
+                pb.redirectErrorStream(true);
+                pb.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+                pb.start();
+            } catch (Exception ignored) { }
         }
 
         /** 本地后端：服务器地址是本机且应用目录带 server/ 时，未运行则自动启动（供本地管理后台使用）。 */
@@ -5194,7 +5475,8 @@ public class LiuYaoApp {
                 LiuYaoHistory.save(list);
                 if (timeChanged) {
                     this.chart = newChart;
-                    this.analysis = new LiuYaoAux.Analysis(newChart, this.yongPos, this.yongFu);
+                    this.syncAuxFlags();
+            this.analysis = new LiuYaoAux.Analysis(newChart, this.yongPos, this.yongFu);
                 }
                 if (this.chartQuestionInput != null) {
                     this.chartQuestionInput.setText(q);
@@ -5329,7 +5611,7 @@ public class LiuYaoApp {
                 return;
             }
             this.pickerOpen = true;
-            this.pickerTime = this.chart.time.withSecond(0).withNano(0);
+            this.pickerTime = (this.view == 0 ? this.entryTime : this.chart.time).withSecond(0).withNano(0);
             this.pickerError = "";
             this.updatePickerInput();
             this.layoutPickerInput();
@@ -5345,7 +5627,11 @@ public class LiuYaoApp {
                 return;
             }
             if (bl) {
-                this.setChart(LiuYaoCore.chart(this.pickerTime, this.chart.values), false);
+                if (this.view == 0) {
+                    this.entryTime = this.pickerTime;
+                } else {
+                    this.setChart(LiuYaoCore.chart(this.pickerTime, this.chart.values), false);
+                }
             }
             this.pickerOpen = false;
             this.pickerInput.setVisible(false);
@@ -6395,7 +6681,7 @@ public class LiuYaoApp {
                 int n8 = 806;
                 this.chip(graphics2D, "变卦", n8, n7, 44, 20, GOLD, new Color(168, 130, 70, 90));
                 ChartPanel.text(graphics2D, this.chart.bian.name, n8, 204.0f, ChartPanel.display(34.0f), INK);
-                ChartPanel.text(graphics2D, "之卦 · 六亲仍以本宫论", n8, 228.0f, ChartPanel.body(11.0f), MUTED);
+                ChartPanel.text(graphics2D, "之卦 · " + this.chart.bian.palaceName() + "宫 · " + this.chart.bian.palaceElementName() + " · 六亲仍以本宫论", n8, 228.0f, ChartPanel.body(11.0f), MUTED);
                 if (this.sample) {
                     this.chip(graphics2D, "示例盘", 1082, n7, 66, 20, GOLD, new Color(168, 130, 70, 80));
                 }
@@ -6421,7 +6707,40 @@ public class LiuYaoApp {
                 this.drawColumnHeader(graphics2D, n11, 330, n10, false);
                 this.drawRows(graphics2D, n11, 354, n10, 82, false);
             }
+            this.drawChartLock(graphics2D);
             this.drawFooter(graphics2D, n5, 856, 968);
+        }
+
+        /** 头部锁定键：锁定时点击爻行看详解；解锁后点击爻行改本爻爻象，再锁定重排。 */
+        private void editLineValue(int pos) {
+            int cur = this.chart.values[pos - 1];
+            int curIdx = cur == 7 ? 0 : (cur == 8 ? 1 : (cur == 9 ? 2 : 3));
+            int r = this.msgAsk("修改爻象", "第" + ChartPanel.positionName(pos) + "爻：选择爻象。改完请点「已锁定」处的按钮重新锁定重排。",
+                    new String[]{"少阳（静阳 7）", "少阴（静阴 8）", "老阳（动阳 9）", "老阴（动阴 6）"}, curIdx);
+            if (r < 0) {
+                return;
+            }
+            int v = r == 0 ? 7 : (r == 1 ? 8 : (r == 2 ? 9 : 6));
+            int[] vals = this.chart.values.clone();
+            vals[pos - 1] = v;
+            this.setChart(LiuYaoCore.chart(this.chart.time, vals), false);
+            this.showToast("第" + ChartPanel.positionName(pos) + "爻已修改（点「未锁定」完成重排）");
+        }
+
+        private void drawChartLock(Graphics2D g) {
+            int x = 1152;
+            int y = 146;
+            int w = 88;
+            int h = 28;
+            this.register("chartLock", x, y, w, h);
+            boolean hov = "chartLock".equals(this.hovered);
+            g.setColor(this.chartLocked ? new Color(178, 58, 47, hov ? 34 : 20) : new Color(255, 252, 245, hov ? 200 : 150));
+            g.fillRoundRect(x, y, w, h, 8, 8);
+            g.setColor(this.chartLocked ? new Color(178, 58, 47, 190) : new Color(190, 170, 140));
+            g.setStroke(new BasicStroke(1.0f));
+            g.drawRoundRect(x, y, w, h, 8, 8);
+            ChartPanel.textCenter(g, this.chartLocked ? "已锁定" : "未锁定", x + w / 2.0f, y + 19,
+                    ChartPanel.body(11.0f), this.chartLocked ? CINNABAR : MUTED);
         }
 
         private void drawPillars(Graphics2D graphics2D, int n, int n2, int n3, int n4) {
@@ -6636,28 +6955,11 @@ public class LiuYaoApp {
         }
 
         private void drawFooter(Graphics2D graphics2D, int n, int n2, int n3) {
-            graphics2D.setColor(new Color(223, 209, 187, 150));
-            graphics2D.fillRect(n, n2, n3, 1);
-            String string = this.chart.movingTextCompact();
             if (!this.toast.isEmpty() && System.currentTimeMillis() < this.toastUntil) {
                 ChartPanel.text(graphics2D, this.toast, n, n2 + 30, ChartPanel.body(11.5f), CINNABAR);
-            } else {
-                ChartPanel.spacedText(graphics2D, "动爻", n, n2 + 30, ChartPanel.body(11.0f), FAINT, 1.2f);
-                ChartPanel.text(graphics2D, string, n + 40, n2 + 30, ChartPanel.body(11.5f), this.chart.hasMoving ? CINNABAR : MUTED);
             }
-            ChartPanel.spacedText(graphics2D, "世应", n + 150, n2 + 30, ChartPanel.body(11.0f), FAINT, 1.2f);
-            ChartPanel.text(graphics2D, "世" + ChartPanel.positionName(this.chart.ben.shi) + " · 应" + ChartPanel.positionName(this.chart.ben.ying), n + 190, n2 + 30, ChartPanel.body(11.0f), MUTED);
-            ChartPanel.spacedText(graphics2D, "旬空", n + 316, n2 + 30, ChartPanel.body(11.0f), FAINT, 1.2f);
-            ChartPanel.text(graphics2D, this.chart.xunKong, n + 356, n2 + 30, ChartPanel.body(11.0f), MUTED);
-            int n4 = n + 686;
-            for (int i = 0; i < 5; ++i) {
-                int n5 = n4 + i * 47;
-                graphics2D.setColor(ELEMENT_COLORS[i]);
-                graphics2D.fillOval(n5, n2 + 22, 6, 6);
-                ChartPanel.text(graphics2D, LiuYaoCore.WUXING[i], n5 + 11, n2 + 30, ChartPanel.body(10.0f), MUTED);
-            }
-
         }
+
 
         private void drawPicker(Graphics2D graphics2D) {
             graphics2D.setColor(new Color(28, 21, 14, 108));
@@ -6706,18 +7008,14 @@ public class LiuYaoApp {
             graphics2D.setColor(bl ? new Color(168, 130, 70, 155) : new Color(216, 199, 176, 120));
             graphics2D.setStroke(new BasicStroke(1.0f));
             graphics2D.drawRoundRect(n2, n3, n4, n5, 12, 12);
-            graphics2D.setColor(new Color(255, 253, 248, 240));
-            graphics2D.fillRoundRect(n2 + 6, 417, n4 - 12, 46, 10, 10);
-            graphics2D.setColor(new Color(178, 58, 47, 55));
-            graphics2D.drawRoundRect(n2 + 6, 417, n4 - 12, 46, 10, 10);
             for (int i = -2; i <= 2; ++i) {
                 float f;
                 String string = this.wheelValue(n, i);
                 if (string == null) continue;
                 int n6 = 488 + i * 46;
                 float f2 = i == 0 ? 1.0f : (Math.abs(i) == 1 ? 0.52f : 0.22f);
-                Font font = i == 0 ? ChartPanel.display(n == 0 ? 25.0f : 27.0f) : ChartPanel.body(Math.abs(i) == 1 ? 15.0f : 12.0f);
-                Color color = i == 0 ? INK : new Color(INK.getRed(), INK.getGreen(), INK.getBlue(), (int)(255.0f * f2));
+                Font font = i == 0 ? ChartPanel.display(n == 0 ? 31.0f : 33.0f).deriveFont(1) : ChartPanel.body(Math.abs(i) == 1 ? 15.0f : 12.0f);
+                Color color = i == 0 ? CINNABAR : new Color(INK.getRed(), INK.getGreen(), INK.getBlue(), (int)(255.0f * f2));
                 ChartPanel.textCenter(graphics2D, string, (float)n2 + (float)n4 / 2.0f, n6 + 9, font, color);
             }
             Color color = new Color(251, 246, 236);
