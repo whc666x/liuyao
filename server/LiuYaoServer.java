@@ -159,12 +159,16 @@ public class LiuYaoServer {
                 adminPage(ex);
                 return;
             }
-            if ("/".equals(path)) {
-                out(ex, 200, "text/plain; charset=UTF-8", "LiuYao user server OK. 管理后台: /admin?key=...");
+            if ("/".equals(path) || "/index.html".equals(path) || "/app.js".equals(path) || "/style.css".equals(path)) {
+                LiuYaoWeb.staticFile(ex, path);
                 return;
             }
             String method = ex.getRequestMethod();
             String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            if (LiuYaoWeb.isApi(path)) {
+                LiuYaoWeb.handleApi(ex, path, method, body);
+                return;
+            }
             Map<String, String> req = parseFlatJson(body);
             Map<String, String> res;
             if ("/api/send-code".equals(path)) {
