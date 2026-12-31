@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>六爻排盘 · 网页版</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="seal">六爻</span>
+    <div>
+      <div class="brandTitle">六爻排盘</div>
+      <div class="brandSub">网页版 v0.0.38</div>
+    </div>
+  </div>
+  <div class="topActions">
+    <button id="btnEntry" class="ghost">起卦</button>
+    <button id="btnHistory" class="ghost">历史</button>
+    <button id="btnImport" class="ghost">导入</button>
+    <button id="btnExport" class="ghost">导出 / AI</button>
+    <button id="btnSettings" class="ghost">设置</button>
+  </div>
+</header>
+
+<main class="page">
+  <section id="entryView" class="panel">
+    <div class="panelHead">
+      <h1>起卦</h1>
+      <span id="entryHint" class="muted">填写信息后开始起卦</span>
+    </div>
+    <div class="formRow">
+      <label class="formLabel">起卦时间</label>
+      <input id="timeInput" type="datetime-local">
+      <button id="timeNowBtn" class="small ghost">此刻</button>
+    </div>
+    <div class="methodTabs" id="methodTabs"></div>
+    <div id="methodBody" class="methodBody"></div>
+    <div class="formRow">
+      <label class="formLabel">卦主姓名</label>
+      <input id="nameInput" maxlength="20" placeholder="完整姓名（2–5 个汉字）">
+    </div>
+    <div class="formRow">
+      <label class="formLabel">卦主性别</label>
+      <div class="seg" id="genderSeg">
+        <button type="button" data-g="男" class="segBtn active">男</button>
+        <button type="button" data-g="女" class="segBtn">女</button>
+      </div>
+    </div>
+    <div class="formRow">
+      <label class="formLabel">占卜问题</label>
+      <input id="questionInput" maxlength="200" placeholder="占问之事（必填）">
+    </div>
+    <div id="entryError" class="errorLine"></div>
+    <div class="castRow">
+      <button id="castBtn" class="primary big">开始起卦</button>
+      <span class="muted small">未登录：本地排盘与本地历史可用</span>
+    </div>
+  </section>
+
+  <section id="chartView" class="hidden">
+    <div class="chartToolbar">
+      <button id="backEntryBtn" class="ghost">← 返回起卦</button>
+      <div id="chartTitleBar" class="chartTitleBar"></div>
+    </div>
+    <div id="chartContent"></div>
+    <div class="panel commentPanel">
+      <div class="formRow">
+        <label class="formLabel">解评</label>
+        <textarea id="commentInput" rows="3" placeholder="写下解评（会随导出/Markdown 一并保存）"></textarea>
+      </div>
+      <div class="castRow">
+        <button id="saveCommentBtn" class="ghost">保存解评</button>
+        <span id="commentTip" class="muted small"></span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<input type="file" id="fileInput" class="hidden" accept=".md,.txt,.html,.htm,.xlsx">
+<div id="modalWrap" class="modal hidden">
+  <div class="modalCard">
+    <div class="modalHead">
+      <h3 id="modalTitle"></h3>
+      <button id="modalClose" class="iconBtn" aria-label="关闭">×</button>
+    </div>
+    <div id="modalBody" class="modalBody"></div>
+  </div>
+</div>
+<div id="toast" class="toast hidden"></div>
+<script src="/app.js"></script>
+</body>
+</html>
