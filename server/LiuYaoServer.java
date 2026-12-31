@@ -191,6 +191,10 @@ public class LiuYaoServer {
                 res = feedback(req);
             } else if ("/api/admin/stats".equals(path)) {
                 res = adminStats(ex);
+            } else if ("/api/admin/delete-user".equals(path)) {
+                res = adminDeleteUser(req);
+            } else if ("/api/admin/delete-feedback".equals(path)) {
+                res = adminDeleteFeedback(req);
             } else {
                 res = new LinkedHashMap<>();
                 res.put("ok", "false");
@@ -499,6 +503,81 @@ public class LiuYaoServer {
         return res;
     }
 
+    static synchronized Map<String, String> adminDeleteUser(Map<String, String> req) {
+        Map<String, String> res = new LinkedHashMap<>();
+        if (!adminKey.equals(req.get("key"))) {
+            res.put("ok", "false");
+            res.put("error", "管理密钥不正确");
+            return res;
+        }
+        String id = req.get("id");
+        int idx = -1;
+        String[] target = null;
+        for (int i = 0; i < users.size(); i++) {
+            String[] u = users.get(i);
+            if (u.length > 0 && u[0].equals(id)) {
+                idx = i;
+                target = u;
+                break;
+            }
+        }
+        if (idx < 0 || target == null) {
+            res.put("ok", "false");
+            res.put("error", "用户不存在或已被注销");
+            return res;
+        }
+        String account = target.length > 1 ? target[1] : "";
+        String email = target.length > 2 ? target[2] : "";
+        String phone = target.length > 3 ? target[3] : "";
+        users.remove(idx);
+        tokens.removeIf(t -> t.length > 1 && id.equals(t[1]));
+        codes.removeIf(c -> c.length > 0 && (account.equals(c[0]) || (!email.isEmpty() && email.equals(c[0]))
+                || (!phone.isEmpty() && phone.equals(c[0]))));
+        writeTsv("users.tsv", users);
+        writeTsv("tokens.tsv", tokens);
+        writeTsv("codes.tsv", codes);
+        res.put("ok", "true");
+        res.put("message", "已注销用户 " + (account.isEmpty() ? id : account));
+        return res;
+    }
+
+    static synchronized Map<String, String> adminDeleteFeedback(Map<String, String> req) {
+        Map<String, String> res = new LinkedHashMap<>();
+        if (!adminKey.equals(req.get("key"))) {
+            res.put("ok", "false");
+            res.put("error", "管理密钥不正确");
+            return res;
+        }
+        String raw = req.get("indexes");
+        if (raw == null || raw.trim().isEmpty()) {
+            res.put("ok", "false");
+            res.put("error", "未选择反馈");
+            return res;
+        }
+        java.util.TreeSet<Integer> set = new java.util.TreeSet<>();
+        for (String part : raw.split(",")) {
+            try {
+                int v = Integer.parseInt(part.trim());
+                if (v >= 0 && v < feedback.size()) {
+                    set.add(v);
+                }
+            } catch (Exception ignored) { }
+        }
+        if (set.isEmpty()) {
+            res.put("ok", "false");
+            res.put("error", "没有可删除的反馈");
+            return res;
+        }
+        int deleted = 0;
+        for (int idx : set.descendingSet()) {
+            feedback.remove(idx);
+            deleted++;
+        }
+        writeTsv("feedback.tsv", feedback);
+        res.put("ok", "true");
+        res.put("deleted", String.valueOf(deleted));
+        return res;
+    }
     static void adminPage(HttpExchange ex) {
         String key = query(ex, "key");
         if (!adminKey.equals(key)) {
@@ -506,35 +585,58 @@ public class LiuYaoServer {
             return;
         }
         StringBuilder sb = new StringBuilder();
-        sb.append("<!doctype html><meta charset='utf-8'><title>六爻排盘 管理后台</title>");
+        sb.append("<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>六爻排盘 管理后台</title>");
         sb.append("<style>body{font-family:system-ui,'Microsoft YaHei';background:#faf7ef;color:#2a251f;margin:24px;}"
                 + "h1{font-size:22px} .stat{display:inline-block;margin:8px 18px 8px 0;padding:10px 16px;background:#fffdf8;border:1px solid #dfd1bb;border-radius:8px}"
                 + "table{border-collapse:collapse;margin-top:12px;background:#fffdf8} th,td{border:1px solid #e2d5bf;padding:6px 10px;font-size:13px;text-align:left;vertical-align:top}"
-                + "th{background:#f3e9d9} .m{color:#8a7a63;font-size:12px}</style>");
+                + "th{background:#f3e9d9} .m{color:#8a7a63;font-size:12px}"
+                + ".danger{background:#fffaf7;border:1px solid #d9a79a;color:#b23a2f;border-radius:6px;padding:4px 9px;cursor:pointer;font-size:12px}"
+                + ".danger:hover{background:#fbece7}.bar{margin:8px 0;display:flex;gap:12px;align-items:center;flex-wrap:wrap}"
+                + ".bar label{font-size:13px;color:#5c5142;cursor:pointer}</style>");
         sb.append("<h1>六爻排盘 用户系统 管理后台</h1>");
         sb.append("<div class='m'>刷新页面即可更新数据 · ").append(now()).append("</div>");
         sb.append("<div><div class='stat'>用户总数：<b>").append(users.size()).append("</b></div>")
                 .append("<div class='stat'>今日注册：<b>").append(countToday(users, 6)).append("</b></div>")
                 .append("<div class='stat'>反馈总数：<b>").append(feedback.size()).append("</b></div>")
                 .append("<div class='stat'>今日反馈：<b>").append(countToday(feedback, 0)).append("</b></div></div>");
-        sb.append("<h2>用户列表</h2><table><tr><th>ID</th><th>账号</th><th>邮箱</th><th>手机号</th><th>注册时间</th></tr>");
+        sb.append("<h2>用户列表</h2><table><tr><th>ID</th><th>账号</th><th>邮箱</th><th>手机号</th><th>注册时间</th><th>操作</th></tr>");
         for (int i = users.size() - 1; i >= 0; i--) {
             String[] u = users.get(i);
             sb.append("<tr><td>").append(esc(u[0])).append("</td><td>").append(esc(u[1])).append("</td><td>")
                     .append(esc(u[2])).append("</td><td>").append(esc(u[3])).append("</td><td>")
-                    .append(esc(fmt(u.length > 6 ? u[6] : "0"))).append("</td></tr>");
+                    .append(esc(fmt(u.length > 6 ? u[6] : "0"))).append("</td><td>")
+                    .append("<button class='danger' data-id='").append(esc(u[0])).append("' data-account='").append(esc(u[1]))
+                    .append("' onclick='delUser(this)'>注销</button></td></tr>");
         }
         sb.append("</table>");
-        sb.append("<h2>Bug&amp;建议反馈</h2><table><tr><th>时间</th><th>账号</th><th>联系方式</th><th>内容</th></tr>");
+        sb.append("<h2>Bug&amp;建议反馈</h2>");
+        sb.append("<div class='bar'><label><input type='checkbox' id='checkAll'> 全选</label>")
+                .append("<button class='danger' id='delFeedback'>删除选中反馈</button></div>");
+        sb.append("<table><tr><th></th><th>时间</th><th>账号</th><th>联系方式</th><th>内容</th></tr>");
         for (int i = feedback.size() - 1; i >= 0; i--) {
             String[] f = feedback.get(i);
-            sb.append("<tr><td>").append(esc(fmt(f[0]))).append("</td><td>").append(esc(f[1])).append("</td><td>")
+            sb.append("<tr><td><input type='checkbox' class='fbcheck' value='").append(i).append("'></td><td>")
+                    .append(esc(fmt(f[0]))).append("</td><td>").append(esc(f[1])).append("</td><td>")
                     .append(esc(f[2])).append("</td><td>").append(esc(f[3]).replace("\n", "<br>")).append("</td></tr>");
         }
         sb.append("</table>");
+        sb.append("<script>");
+        sb.append("var ADMIN_KEY=").append(LiuYaoWeb.js(adminKey)).append(";");
+        sb.append("function postJson(url,data){return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}).then(function(r){return r.json();});}");
+        sb.append("function delUser(btn){var id=btn.getAttribute('data-id'),account=btn.getAttribute('data-account');")
+                .append("if(!confirm('确定彻底注销用户「'+account+'」吗？\\n账号和登录会话将删除，无法恢复；该用户提交的反馈会保留。'))return;")
+                .append("postJson('/api/admin/delete-user',{key:ADMIN_KEY,id:id}).then(function(r){if(r.ok!=='true'){alert(r.error||'删除失败');return;}location.reload();})")
+                .append(".catch(function(e){alert('请求失败：'+e);});}");
+        sb.append("document.getElementById('checkAll').onchange=function(){var on=this.checked;document.querySelectorAll('.fbcheck').forEach(function(c){c.checked=on;});};");
+        sb.append("document.getElementById('delFeedback').onclick=function(){var sel=Array.prototype.slice.call(document.querySelectorAll('.fbcheck:checked'));")
+                .append("if(!sel.length){alert('请先勾选要删除的反馈');return;}")
+                .append("if(!confirm('确定永久删除选中的 '+sel.length+' 条反馈吗？删除后不可恢复。'))return;")
+                .append("var idx=sel.map(function(c){return c.value;}).join(',');")
+                .append("postJson('/api/admin/delete-feedback',{key:ADMIN_KEY,indexes:idx}).then(function(r){if(r.ok!=='true'){alert(r.error||'删除失败');return;}location.reload();})")
+                .append(".catch(function(e){alert('请求失败：'+e);});};");
+        sb.append("</script>");
         out(ex, 200, "text/html; charset=UTF-8", sb.toString());
     }
-
     // ------------------------------------------------------------ 工具
     static Map<String, String> getOrPut(Map<String, String> m, String k, String v) {
         m.put(k, v);
