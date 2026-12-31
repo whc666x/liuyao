@@ -288,8 +288,7 @@ final class LiuYaoWeb {
                 + "3) 给出明确结论（吉凶/趋势/应期参考），并说明依据；\n"
                 + "4) 若信息不足请指出需要补充的条件，不要编造。\n\n" + plain;
         StringBuilder json = new StringBuilder();
-        json.append("{\"app\":\"六爻排盘\",\"version\":").append(js("v0.0.39"))
-                .append(",\"time\":").append(js(c.time.format(FMT)))
+        json.append("{\"app\":\"六爻排盘\",\"time\":").append(js(c.time.format(FMT)))
                 .append(",\"question\":").append(js(c.question))
                 .append(",\"name\":").append(js(c.name))
                 .append(",\"gender\":").append(js(c.gender))
