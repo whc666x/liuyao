@@ -70,7 +70,7 @@ import javax.swing.UIManager;
 
 public class LiuYaoApp {
     /** 版本号：每次修改递增末位（v0.0.N），显示在标题下方。 */
-    public static final String VERSION = "v0.0.36";
+    public static final String VERSION = "v0.0.37";
     static final int DESIGN_W = 1440;
     static final int DESIGN_H = 960;
     static final int[] SAMPLE_CAST = new int[]{6, 7, 7, 7, 7, 7};
@@ -4323,9 +4323,7 @@ public class LiuYaoApp {
                         int n = Integer.parseInt(string.substring(10));
                         int n2 = this.historyOffset + n;
                         if (this.history != null && n2 >= 0 && n2 < this.history.size()) {
-                            this.loadHistoryEntry(this.history.get(n2));
-                            this.closeOverlay();
-                            this.editChartInfo();
+                            this.editHistoryEntry(n2);
                         }
                     } else if (string.startsWith("his")) {
                         int n = Integer.parseInt(string.substring(3));
@@ -5802,6 +5800,189 @@ public class LiuYaoApp {
         }
 
         /** 修改当前卦的卦主信息：姓名 / 性别 / 占问 / 起卦时间（改时间则重算整盘）。 */
+        /** 历史记录行的「修改」：只编辑这条历史记录（不切换盘面、历史列表保持在后面）。 */
+        private void editHistoryEntry(int index) {
+            java.util.List<LiuYaoHistory.Entry> list = this.history == null ? LiuYaoHistory.load() : this.history;
+            if (index < 0 || index >= list.size()) {
+                return;
+            }
+            final LiuYaoHistory.Entry entry = list.get(index);
+            this.history = list;
+            java.awt.Window owner = javax.swing.SwingUtilities.getWindowAncestor(this);
+            final javax.swing.JDialog dialog = new javax.swing.JDialog(owner, "修改历史记录",
+                    java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+            dialog.setUndecorated(true);
+            dialog.setBackground(new java.awt.Color(0, 0, 0, 0));
+            final javax.swing.JPanel card = new javax.swing.JPanel(new java.awt.BorderLayout(0, 12)) {
+                @Override
+                protected void paintComponent(java.awt.Graphics graphics) {
+                    java.awt.Graphics2D g2 = (java.awt.Graphics2D) graphics.create();
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setColor(new Color(251, 247, 238));
+                    g2.fillRoundRect(0, 0, getWidth(), getHeight(), 18, 18);
+                    g2.setColor(BORDER);
+                    g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 18, 18);
+                    g2.dispose();
+                }
+            };
+            card.setOpaque(false);
+            card.setBorder(javax.swing.BorderFactory.createEmptyBorder(20, 26, 18, 26));
+            javax.swing.JLabel titleLabel = new javax.swing.JLabel("修改历史记录");
+            titleLabel.setFont(ChartPanel.display(19.0f));
+            titleLabel.setForeground(INK);
+            titleLabel.setBorder(javax.swing.BorderFactory.createCompoundBorder(
+                    javax.swing.BorderFactory.createMatteBorder(0, 4, 0, 0, CINNABAR),
+                    javax.swing.BorderFactory.createEmptyBorder(0, 10, 0, 0)));
+            card.add(titleLabel, java.awt.BorderLayout.NORTH);
+
+            javax.swing.JPanel form = new javax.swing.JPanel();
+            form.setOpaque(false);
+            form.setLayout(new javax.swing.BoxLayout(form, javax.swing.BoxLayout.Y_AXIS));
+            final javax.swing.JTextField nameField = this.dialogField(entry.name);
+            final javax.swing.JTextField qField = this.dialogField(entry.question);
+            final java.time.LocalDateTime[] timeSel = new java.time.LocalDateTime[]{entry.time().withSecond(0).withNano(0)};
+            final PaperButton timeBtn = new PaperButton(timeSel[0].format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")), false);
+            timeBtn.addActionListener(e -> {
+                java.time.LocalDateTime picked = this.pickDateTime(javax.swing.SwingUtilities.getWindowAncestor(dialog), timeSel[0]);
+                if (picked != null) {
+                    timeSel[0] = picked;
+                    timeBtn.setText(picked.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
+                }
+            });
+            boolean female = "女".equals(entry.gender);
+            final boolean[] maleSel = new boolean[]{!female};
+            final PaperButton maleBtn = new PaperButton("男", maleSel[0]);
+            final PaperButton femaleBtn = new PaperButton("女", !maleSel[0]);
+            maleBtn.addActionListener(e -> {
+                maleSel[0] = true;
+                maleBtn.setPrimary(true);
+                femaleBtn.setPrimary(false);
+            });
+            femaleBtn.addActionListener(e -> {
+                maleSel[0] = false;
+                maleBtn.setPrimary(false);
+                femaleBtn.setPrimary(true);
+            });
+            javax.swing.JPanel sexRow = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 0));
+            sexRow.setOpaque(false);
+            sexRow.add(maleBtn);
+            sexRow.add(femaleBtn);
+            String[] dzHolder = new String[]{entry.daiZhan ? "是" : "不是"};
+            final javax.swing.JComboBox<String> dzBox = this.textCombo(new String[]{"不是", "是"}, dzHolder);
+            String[] catHolder = new String[]{entry.category == null ? "" : entry.category};
+            final javax.swing.JComboBox<String> catBox = this.categoryCombo(catHolder);
+            final javax.swing.JTextField guaShiField = this.hintField(entry.guaShi == null ? "" : entry.guaShi, "必填");
+            String[] feeHolder = new String[]{entry.fee == null || entry.fee.isEmpty() ? "*" : entry.fee};
+            final javax.swing.JComboBox<String> feeBox = this.feeCombo(feeHolder, dialog);
+            final javax.swing.JTextField contactField = this.hintField(entry.contact == null ? "" : entry.contact, "非必填");
+            final javax.swing.JTextField extraField = this.hintField(entry.extra == null ? "" : entry.extra, "非必填");
+            String[] verHolder = new String[]{entry.verified == null || entry.verified.isEmpty() ? "未知" : entry.verified};
+            final javax.swing.JComboBox<String> verBox = this.textCombo(new String[]{"未知", "是", "否"}, verHolder);
+            this.addFormRow(form, "卦主姓名", nameField, 38);
+            this.addFormRow(form, "卦主性别", sexRow, 38);
+            this.addFormRow(form, "占卜问题", qField, 38);
+            this.addFormRow(form, "起卦时间", timeBtn, 38);
+            if (!this.chartOnly) {
+                this.addFormRow(form, "是否代占", dzBox, 38);
+                final javax.swing.JPanel gsRow = this.addFormRow(form, "卦师", guaShiField, 38);
+                this.addFormRow(form, "大类", catBox, 38);
+                this.addFormRow(form, "卦金", feeBox, 38);
+                this.addFormRow(form, "联系方式", contactField, 38);
+                this.addFormRow(form, "其他补充", extraField, 38);
+                this.addFormRow(form, "是否应验", verBox, 38);
+                gsRow.setVisible("是".equals(String.valueOf(dzBox.getSelectedItem())));
+                dzBox.addActionListener(e -> {
+                    boolean show = "是".equals(String.valueOf(dzBox.getSelectedItem()));
+                    if (gsRow.isVisible() != show) {
+                        gsRow.setVisible(show);
+                        dialog.pack();
+                        dialog.setLocationRelativeTo(owner);
+                    }
+                });
+            }
+            javax.swing.JLabel hint = new javax.swing.JLabel("点击「起卦时间」可选择新的时间（时间转盘）；此修改只影响这条历史记录。");
+            hint.setFont(ChartPanel.body(10.5f));
+            hint.setForeground(FAINT);
+            hint.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            form.add(hint);
+            card.add(form, java.awt.BorderLayout.CENTER);
+
+            javax.swing.JPanel btns = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 10, 0));
+            btns.setOpaque(false);
+            PaperButton del = new PaperButton("删除本条", false);
+            PaperButton cancel = new PaperButton("取消", false);
+            PaperButton ok = new PaperButton("保存", true);
+            del.addActionListener(e -> {
+                int r = this.msgAsk("删除记录", "确定删除这条历史记录吗？删除后不可恢复。", new String[]{"删除", "取消"}, 1);
+                if (r != 0) {
+                    return;
+                }
+                list.remove(entry);
+                LiuYaoHistory.save(list);
+                this.history = list;
+                dialog.dispose();
+                this.repaint();
+                this.showToast("已删除这条历史记录");
+            });
+            cancel.addActionListener(e -> dialog.dispose());
+            ok.addActionListener(e -> {
+                String name = nameField.getText() == null ? "" : nameField.getText().trim();
+                String q = qField.getText() == null ? "" : qField.getText().trim();
+                boolean dzSel = "是".equals(String.valueOf(dzBox.getSelectedItem()));
+                String cat = catHolder[0];
+                String gs = guaShiField.getText() == null ? "" : guaShiField.getText().trim();
+                if (!this.chartOnly && name.isEmpty()) {
+                    this.msgError("修改历史记录", "请填写卦主姓名（必填）");
+                    return;
+                }
+                if (!this.chartOnly && !name.isEmpty() && !name.matches("[\u4e00-\u9fa5]{2,5}")) {
+                    this.msgError("修改历史记录", "卦主姓名须为 2–5 个汉字（完整姓名）");
+                    return;
+                }
+                if (!this.chartOnly && q.isEmpty()) {
+                    this.msgError("修改历史记录", "请填写占卜问题（必填）");
+                    return;
+                }
+                if (!this.chartOnly && (cat == null || cat.isEmpty())) {
+                    this.msgError("修改历史记录", "请选择大类（必填）");
+                    return;
+                }
+                if (!this.chartOnly && dzSel && gs.isEmpty()) {
+                    this.msgError("修改历史记录", "代占时请填写卦师（必填）");
+                    return;
+                }
+                entry.millis = timeSel[0].atZone(LiuYaoCore.ZONE).toInstant().toEpochMilli();
+                entry.datetime = timeSel[0].format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
+                entry.name = name;
+                entry.gender = maleSel[0] ? "男" : "女";
+                entry.question = q;
+                if (!this.chartOnly) {
+                    entry.daiZhan = dzSel;
+                    entry.category = cat;
+                    entry.guaShi = dzSel ? gs : "";
+                    entry.fee = feeHolder[0] == null || feeHolder[0].isEmpty() ? "*" : feeHolder[0];
+                    entry.contact = contactField.getText() == null ? "" : contactField.getText().trim();
+                    entry.extra = extraField.getText() == null ? "" : extraField.getText().trim();
+                    entry.verified = String.valueOf(verBox.getSelectedItem());
+                }
+                LiuYaoHistory.save(list);
+                this.history = list;
+                dialog.dispose();
+                this.repaint();
+                this.showToast("已修改历史记录");
+            });
+            btns.add(del);
+            btns.add(cancel);
+            btns.add(ok);
+            card.add(btns, java.awt.BorderLayout.SOUTH);
+            dialog.setContentPane(card);
+            dialog.getRootPane().setDefaultButton(ok);
+            dialog.getRootPane().registerKeyboardAction(e -> dialog.dispose(),
+                    javax.swing.KeyStroke.getKeyStroke("ESCAPE"), javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+            dialog.pack();
+            dialog.setLocationRelativeTo(owner == null ? this : owner);
+            dialog.setVisible(true);
+        }
         private void editChartInfo() {
             final String[] chosen = new String[]{null};
             java.awt.Window owner = javax.swing.SwingUtilities.getWindowAncestor(this);
@@ -5913,37 +6094,6 @@ public class LiuYaoApp {
             btns.setOpaque(false);
             PaperButton cancel = new PaperButton("取消", false);
             PaperButton ok = new PaperButton("保存", true);
-            PaperButton del = new PaperButton("删除本条", false);
-            del.addActionListener(e -> {
-                java.util.List<LiuYaoHistory.Entry> list = this.history == null ? LiuYaoHistory.load() : this.history;
-                long curMillis = this.chart.time.atZone(LiuYaoCore.ZONE).toInstant().toEpochMilli();
-                int idx = -1;
-                for (int i = 0; i < list.size(); i++) {
-                    LiuYaoHistory.Entry en = list.get(i);
-                    if (en.millis == curMillis && java.util.Arrays.equals(en.values, this.chart.values)) {
-                        idx = i;
-                        break;
-                    }
-                }
-                if (idx < 0) {
-                    this.msgWarn("删除记录", "当前这卦不在历史记录里（可能未保存）。");
-                    return;
-                }
-                int r = this.msgAsk("删除记录", "确定删除这条历史记录吗？删除后不可恢复。", new String[]{"删除", "取消"}, 1);
-                if (r != 0) {
-                    return;
-                }
-                list.remove(idx);
-                this.history = list;
-                LiuYaoHistory.save(list);
-                dialog.dispose();
-                this.showToast("已删除这条历史记录");
-                if (this.overlay == 3) {
-                    this.repaint();
-                } else {
-                    this.openOverlay(3);
-                }
-            });
             cancel.addActionListener(e -> dialog.dispose());
             ok.addActionListener(e -> {
                 java.time.LocalDateTime nt = timeSel[0];
@@ -6024,7 +6174,6 @@ public class LiuYaoApp {
                 this.repaint();
                 this.showToast("已修改" + (timeChanged ? "（整盘按新时间重算）" : ""));
             });
-            btns.add(del);
             btns.add(cancel);
             btns.add(ok);
             card.add(btns, java.awt.BorderLayout.SOUTH);
