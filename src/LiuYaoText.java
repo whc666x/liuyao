@@ -380,7 +380,7 @@ final class LiuYaoText {
         }
     }
 
-    /** 历史记录批量导出（Markdown）。 */
+    /** 历史记录批量导出（Markdown）：人类可读列表 + 每条的隐藏「记录块」（导入保留全部信息）。 */
     static String markdownAll(List<LiuYaoHistory.Entry> entries) {
         StringBuilder sb = new StringBuilder();
         sb.append("# 六爻排盘 · 历史记录\n\n");
@@ -395,6 +395,50 @@ final class LiuYaoText {
             }
             sb.append('\n');
         }
+        if (!entries.isEmpty()) {
+            sb.append("\n<!-- 下面为导入用记录块（含卦主/问题/解评/用神/档案字段，重导入时需要） -->\n\n");
+            for (LiuYaoHistory.Entry e : entries) {
+                sb.append("```\n").append(historyRecordBlock(e)).append("```\n\n");
+            }
+        }
+        return sb.toString();
+    }
+
+    /** 单条历史 → 导入用记录块。 */
+    private static String historyRecordBlock(LiuYaoHistory.Entry e) {
+        String time = nz(e.datetime);
+        String code = nz(e.code);
+        if (code.length() == 4 && e.yong != null && !e.yong.isEmpty()) {
+            code = code + nz(e.yong);
+        }
+        if (!code.matches("\\d{4}[a-f]?")) {
+            try {
+                if (e.values != null && e.values.length == 6) {
+                    code = LiuYaoCore.chartCode(LiuYaoCore.chart(e.time(), e.values))
+                            + (e.yong == null ? "" : nz(e.yong));
+                }
+            } catch (Exception ignored) { }
+        }
+        String name = nz(e.name);
+        String gender = nz(e.gender);
+        String q = nz(e.question);
+        String cm = nz(e.comment);
+        StringBuilder sb = new StringBuilder();
+        sb.append("【记录】\n");
+        sb.append("时间=").append(time).append('\n');
+        sb.append("编码=").append(code).append('\n');
+        sb.append("卦主=").append(name).append('\n');
+        sb.append("性别=").append(gender).append('\n');
+        sb.append("占问=").append(q).append('\n');
+        sb.append("解评=").append(cm).append('\n');
+        sb.append("是否代占=").append(e.daiZhan ? "是" : "不是").append('\n');
+        sb.append("大类=").append(nz(e.category)).append('\n');
+        sb.append("卦师=").append(nz(e.guaShi)).append('\n');
+        sb.append("卦金=").append(nz(e.fee)).append('\n');
+        sb.append("联系方式=").append(nz(e.contact)).append('\n');
+        sb.append("其他补充=").append(nz(e.extra)).append('\n');
+        sb.append("是否应验=").append(nz(e.verified)).append('\n');
+        sb.append("校验=").append(checksum(time, code, name, gender, q, cm)).append('\n');
         return sb.toString();
     }
 }
