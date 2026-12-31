@@ -21,6 +21,11 @@ final class LiuYaoAux {
 
     static final String[] YONG_NAMES = {"父母", "兄弟", "子孙", "妻财", "官鬼"};
 
+    /** 界面选项：日月害（默认关）、伏反吟（默认开）、月墓成立（默认开）。 */
+    static boolean showRiYueHai = false;
+    static boolean showFuFanYin = true;
+    static boolean tombMonthOn = true;
+
     // ---------------------------------------------------------------- 基础
 
     static int mod(int a, int b) {
@@ -182,6 +187,36 @@ final class LiuYaoAux {
             return "囚";
         }
         return "死";
+    }
+
+    /** 五行生克：prefix+比和/生/克/泄/耗（例如 月生、日克）。 */
+    static String relationWord(String prefix, int otherElem, int elem) {
+        if (otherElem == elem) {
+            return prefix + "比和";
+        }
+        if (mod(otherElem + 1, 5) == elem) {
+            return prefix + "生";
+        }
+        if (mod(otherElem + 2, 5) == elem) {
+            return prefix + "克";
+        }
+        if (mod(elem + 1, 5) == otherElem) {
+            return prefix + "泄";
+        }
+        return prefix + "耗";
+    }
+
+    /** 卦变反吟：乾↔巽、坎↔离、震↔兑、艮↔坤。 */
+    static boolean fanTrigram(int a, int b) {
+        return (a == 7 && b == 6) || (a == 6 && b == 7)
+                || (a == 2 && b == 5) || (a == 5 && b == 2)
+                || (a == 1 && b == 3) || (a == 3 && b == 1)
+                || (a == 4 && b == 0) || (a == 0 && b == 4);
+    }
+
+    /** 卦变伏吟：乾↔震（纳甲地支全同）。 */
+    static boolean fuTrigram(int a, int b) {
+        return (a == 7 && b == 1) || (a == 1 && b == 7);
     }
 
     /** 日辰对该五行的作用：日生 / 日克 / 日泄 / 日耗。 */
@@ -429,6 +464,11 @@ final class LiuYaoAux {
             int jiElem = yongIndex >= 0 ? mod(yongElem + 3, 5) : -1;     // 克用神者
             int chouElem = yongIndex >= 0 ? mod(jiElem + 4, 5) : -1;     // 生忌神者
 
+            boolean innerFan = showFuFanYin && fanTrigram(chart.ben.lowerBits, chart.bian.lowerBits);
+            boolean outerFan = showFuFanYin && fanTrigram(chart.ben.upperBits, chart.bian.upperBits);
+            boolean innerFu = showFuFanYin && fuTrigram(chart.ben.lowerBits, chart.bian.lowerBits);
+            boolean outerFu = showFuFanYin && fuTrigram(chart.ben.upperBits, chart.bian.upperBits);
+
             for (int i = 0; i < 6; i++) {
                 LiuYaoCore.Row r = row(i);
                 RowNote n = rows[i];
@@ -467,7 +507,7 @@ final class LiuYaoAux {
                     } else if (!x.isEmpty()) {
                         monthNotes.add("月自刑");
                     }
-                    if (liuHai(monthBranch, branch)) {
+                    if (showRiYueHai && liuHai(monthBranch, branch)) {
                         monthNotes.add("月害");
                     }
 
@@ -496,7 +536,7 @@ final class LiuYaoAux {
                     } else if (!x.isEmpty()) {
                         dayNotes.add("日自刑");
                     }
-                    if (liuHai(dayBranch, branch)) {
+                    if (showRiYueHai && liuHai(dayBranch, branch)) {
                         dayNotes.add("日害");
                     }
 
@@ -639,13 +679,22 @@ final class LiuYaoAux {
                         + (r.moving ? "　动" : "　静") + "　" + r.shen);
                 n.detail("旺衰：月建" + chart.pillars.month.text() + "（" + LiuYaoCore.WUXING[monthElem] + "）→ "
                         + n.wangShuai + "　" + dayAct);
-                n.detail("月建：" + (monthNotes.isEmpty() ? "无刑冲合害" : join(monthNotes)));
-                n.detail("日辰：" + (dayNotes.isEmpty() ? "无刑冲合害" : join(dayNotes)));
+                n.detail("月建：" + relationWord("月", monthElem, elem)
+                        + (monthNotes.isEmpty() ? "" : "、" + join(monthNotes)));
+                n.detail("日辰：" + relationWord("日", dayElem, elem)
+                        + (dayNotes.isEmpty() ? "" : "、" + join(dayNotes)));
                 if (r.kong) {
                     n.detail("旬空：空亡（出空、填实之期方可论用）");
                 }
-                if (r.tombDay || r.tombMonth) {
-                    n.detail("入墓：" + (r.tombDay ? "日墓" : "") + (r.tombMonth ? "月墓" : ""));
+                boolean monthTomb = r.tombMonth && tombMonthOn;
+                if (r.tombDay || monthTomb) {
+                    if (tombMonthOn) {
+                        String tombText = (r.tombDay ? "日墓" : "")
+                                + (r.tombDay && monthTomb ? "、" : "") + (monthTomb ? "月墓" : "");
+                        n.detail("入墓：" + tombText);
+                    } else {
+                        n.detail("入墓");
+                    }
                 }
 
                 if (!n.relTag.isEmpty()) {
@@ -661,6 +710,23 @@ final class LiuYaoAux {
                 if (!bianText.isEmpty()) {
                     n.detail("变爻：" + r.bianRelation + " " + r.bianNaJia.stem + r.bianNaJia.branch
                             + LiuYaoCore.WUXING[r.bianNaJia.element] + "　" + bianText);
+                }
+                if (showFuFanYin) {
+                    if (i < 3) {
+                        if (innerFan) {
+                            n.detail("卦变反吟（内卦）");
+                        }
+                        if (innerFu) {
+                            n.detail("卦变伏吟（内卦）");
+                        }
+                    } else {
+                        if (outerFan) {
+                            n.detail("卦变反吟（外卦）");
+                        }
+                        if (outerFu) {
+                            n.detail("卦变伏吟（外卦）");
+                        }
+                    }
                 }
             }
         }
