@@ -497,6 +497,7 @@ public class LiuYaoApp {
         chartPanel.benBits = Integer.getInteger("liuyao.renderBen", -1);
         chartPanel.bianBits = Integer.getInteger("liuyao.renderBian", -1);
         chartPanel.overlay = Integer.getInteger("liuyao.renderOverlay", 0);
+        chartPanel.dictDetailIndex = Integer.getInteger("liuyao.renderDictDetail", -1);
         int n6 = Integer.getInteger("liuyao.renderOnline", 0);
         if (n6 > 0) {
             chartPanel.onlineValues = new int[]{9, 8, 7, 6, 8, 7};
@@ -911,6 +912,8 @@ public class LiuYaoApp {
         private java.util.List<Integer> dictRaw = null;
         private java.util.List<Integer> dictLevel = null;
         private final java.util.Set<Integer> dictCollapsed = new java.util.HashSet<Integer>();
+        private int dictDetailIndex = -1;
+        private int dictDetailScroll = 0;
         private int calYear = LocalDate.now().getYear();
         private int calMonth = LocalDate.now().getMonthValue();
         private LocalDate calSelected = LocalDate.now();
@@ -3018,14 +3021,16 @@ public class LiuYaoApp {
 
         // ── 辞典 ──────────────────────────────────────────────────────
         private void drawDictionaryOverlay(Graphics2D graphics2D, Rectangle rectangle) {
-            this.overlayTitle(graphics2D, rectangle, "辞典", "纳甲 · 六爻术语解释（点标题展开 / 折叠）");
             java.util.List<String> raw = this.dictionaryContent();
+            if (this.dictDetailIndex >= 0 && this.dictDetailIndex < raw.size()) {
+                this.drawDictionaryDetail(graphics2D, rectangle, raw, this.dictDetailIndex);
+                return;
+            }
+            this.overlayTitle(graphics2D, rectangle, "辞典", "纳甲 · 六爻术语解释（点条目查看详解）");
             java.util.List<String> wrapped = new java.util.ArrayList<String>();
             java.util.List<Integer> levels = new java.util.ArrayList<Integer>();
             java.util.List<Integer> raws = new java.util.ArrayList<Integer>();
-            int availBody = rectangle.width - 154;
             int currentL1 = -1;
-            int currentL2 = -1;
             for (int i = 0; i < raw.size(); i++) {
                 String s = raw.get(i);
                 int bar = s.indexOf('|');
@@ -3033,7 +3038,6 @@ public class LiuYaoApp {
                 String text = s.substring(bar + 1);
                 if (level == 1) {
                     currentL1 = i;
-                    currentL2 = -1;
                     boolean collapsed = this.dictCollapsed.contains(Integer.valueOf(i));
                     wrapped.add((collapsed ? "＋ " : "－ ") + "【" + text + "】");
                     levels.add(Integer.valueOf(1));
@@ -3042,31 +3046,12 @@ public class LiuYaoApp {
                     if (currentL1 >= 0 && this.dictCollapsed.contains(Integer.valueOf(currentL1))) {
                         continue;
                     }
-                    currentL2 = i;
-                    boolean hasChild = i + 1 < raw.size() && raw.get(i + 1).startsWith("3|");
-                    boolean collapsed = hasChild && this.dictCollapsed.contains(Integer.valueOf(i));
-                    wrapped.add("    " + (hasChild ? (collapsed ? "＋ " : "－ ") : "· ") + text);
+                    wrapped.add("    · " + text);
                     levels.add(Integer.valueOf(2));
                     raws.add(Integer.valueOf(i));
-                } else {
-                    if (currentL1 >= 0 && this.dictCollapsed.contains(Integer.valueOf(currentL1))) {
-                        continue;
-                    }
-                    if (currentL2 >= 0 && this.dictCollapsed.contains(Integer.valueOf(currentL2))) {
-                        continue;
-                    }
-                    java.util.List<String> wl = ChartPanel.wrap(graphics2D, text, (float) availBody, ChartPanel.body(11.5f));
-                    for (int k = 0; k < wl.size(); k++) {
-                        wrapped.add((k == 0 ? "· " : "  ") + wl.get(k));
-                        levels.add(Integer.valueOf(3));
-                        raws.add(Integer.valueOf(-1));
-                    }
                 }
             }
-            this.dictDrawn = wrapped;
-            this.dictLevel = levels;
-            this.dictRaw = raws;
-            int lineH = 22;
+            int lineH = 24;
             int listTop = rectangle.y + 112;
             int visible = Math.max(1, (rectangle.height - 112 - 24) / lineH);
             int maxScroll = Math.max(0, wrapped.size() - visible);
@@ -3077,20 +3062,68 @@ public class LiuYaoApp {
                     break;
                 }
                 int lvl = levels.get(idx).intValue();
-                float tx = rectangle.x + 44.0f + (lvl == 1 ? 0 : (lvl == 2 ? 18 : 38));
-                float ty = listTop + r * lineH + 14;
-                Font font = lvl == 1 ? ChartPanel.bodyBold(14.0f) : (lvl == 2 ? ChartPanel.bodyBold(12.0f) : ChartPanel.body(11.5f));
-                Color color = lvl == 1 ? CINNABAR : (lvl == 2 ? INK : MUTED);
+                int rawIdx = raws.get(idx).intValue();
+                String hoverId = (lvl == 1 ? "dictT" : "dictD") + rawIdx;
+                boolean hov = hoverId.equals(this.hovered);
+                float tx = rectangle.x + 44.0f + (lvl == 1 ? 0 : 18);
+                float ty = listTop + r * lineH + 16;
+                Font font = lvl == 1 ? ChartPanel.bodyBold(14.0f) : ChartPanel.bodyBold(12.5f);
+                Color color = lvl == 1 ? CINNABAR : (hov ? CINNABAR : INK);
                 ChartPanel.text(graphics2D, wrapped.get(idx), tx, ty, font, color);
-                if (raws.get(idx).intValue() >= 0) {
-                    this.registerOverlay("dictT" + raws.get(idx).intValue(), rectangle.x + 38,
-                            listTop + r * lineH, rectangle.width - 86, lineH);
-                }
+                this.registerOverlay(hoverId, rectangle.x + 38, listTop + r * lineH, rectangle.width - 86, lineH);
             }
             this.drawOverlayScrollBar(graphics2D, 5, rectangle.x + rectangle.width - 34, listTop,
                     visible * lineH - 4, wrapped.size(), visible, this.dictScroll);
         }
 
+        /** 辞典条目详解页（三级内容）。 */
+        private void drawDictionaryDetail(Graphics2D graphics2D, Rectangle rectangle, java.util.List<String> raw, int itemIndex) {
+            String s = raw.get(itemIndex);
+            int bar = s.indexOf('|');
+            String itemText = s.substring(bar + 1);
+            String parentText = "";
+            for (int i = itemIndex - 1; i >= 0; i--) {
+                String p = raw.get(i);
+                if (p.startsWith("1|")) {
+                    parentText = p.substring(2);
+                    break;
+                }
+            }
+            this.overlayTitle(graphics2D, rectangle, itemText, "辞典 · " + parentText);
+            int width = rectangle.width - 112;
+            java.util.List<String> wrapped = new java.util.ArrayList<String>();
+            for (int i = itemIndex + 1; i < raw.size(); i++) {
+                String line = raw.get(i);
+                if (line.startsWith("1|") || line.startsWith("2|")) {
+                    break;
+                }
+                if (!line.startsWith("3|")) {
+                    continue;
+                }
+                String text = line.substring(2);
+                java.util.List<String> wl = ChartPanel.wrap(graphics2D, (wrapped.isEmpty() ? "· " : "· ") + text,
+                        (float) width, ChartPanel.body(12.0f));
+                wrapped.addAll(wl);
+            }
+            this.dictDrawn = wrapped;
+            int lineH = 24;
+            int listTop = rectangle.y + 112;
+            int visible = Math.max(1, (rectangle.height - 112 - 76) / lineH);
+            int maxScroll = Math.max(0, wrapped.size() - visible);
+            this.dictDetailScroll = Math.max(0, Math.min(maxScroll, this.dictDetailScroll));
+            for (int r = 0; r < visible; r++) {
+                int idx = this.dictDetailScroll + r;
+                if (idx >= wrapped.size()) {
+                    break;
+                }
+                ChartPanel.text(graphics2D, wrapped.get(idx), rectangle.x + 44, listTop + r * lineH + 16,
+                        ChartPanel.body(12.0f), INK);
+            }
+            this.drawOverlayScrollBar(graphics2D, 6, rectangle.x + rectangle.width - 34, listTop,
+                    visible * lineH - 4, wrapped.size(), visible, this.dictDetailScroll);
+            this.overlaySmallButton(graphics2D, "dictBack", rectangle.x + 40, rectangle.y + rectangle.height - 54,
+                    110, 34, "‹ 返回列表");
+        }
         private java.util.List<String> dictionaryContent() {
             java.util.List<String> out = new java.util.ArrayList<String>();
             out.add("1|象");
@@ -3200,7 +3233,7 @@ public class LiuYaoApp {
                         (i == 0 || i == 6) ? CINNABAR : MUTED);
             }
             int gridY = y + 54;
-            int cellH = 52;
+            int cellH = 56;
             LocalDate first = LocalDate.of(this.calYear, this.calMonth, 1);
             int offset = first.getDayOfWeek().getValue() % 7;
             int days = java.time.YearMonth.of(this.calYear, this.calMonth).lengthOfMonth();
@@ -3232,11 +3265,11 @@ public class LiuYaoApp {
                     graphics2D.drawRoundRect(cx, cy, cw - 4, cellH - 4, 8, 8);
                 }
                 boolean weekend = col == 0 || col == 6;
-                ChartPanel.textCenter(graphics2D, String.valueOf(d), cx + (cw - 4) / 2.0f, cy + 20,
+                ChartPanel.textCenter(graphics2D, String.valueOf(d), cx + (cw - 4) / 2.0f, cy + 19,
                         ChartPanel.display(15.0f).deriveFont(1), weekend ? CINNABAR : INK);
                 LiuYaoCalendar.Lunar lunar = LiuYaoCalendar.solarToLunar(date);
                 ChartPanel.textCenter(graphics2D, lunar.term != null ? lunar.term : lunar.dayName,
-                        cx + (cw - 4) / 2.0f, cy + 36, ChartPanel.bodyBold(9.0f), lunar.term != null ? GOLD : MUTED);
+                        cx + (cw - 4) / 2.0f, cy + 35, ChartPanel.bodyBold(9.0f), lunar.term != null ? GOLD : MUTED);
                 LiuYaoCore.FourPillars dayPillars = LiuYaoCore.FourPillars.of(date.atTime(12, 0));
                 ChartPanel.textCenter(graphics2D, dayPillars.day.text(), cx + (cw - 4) / 2.0f, cy + 50,
                         ChartPanel.bodyBold(8.8f), MUTED);
@@ -3646,7 +3679,7 @@ public class LiuYaoApp {
         }
 
         private int sbOverlayForKind(int kind) {
-            return kind == 1 ? 8 : (kind == 2 ? 4 : (kind == 3 ? 3 : (kind == 4 ? 5 : (kind == 5 ? 9 : -1))));
+            return kind == 1 ? 8 : (kind == 2 ? 4 : (kind == 3 ? 3 : (kind == 4 ? 5 : ((kind == 5 || kind == 6) ? 9 : -1))));
         }
 
         private int scrollValue() {
